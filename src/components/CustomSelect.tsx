@@ -57,6 +57,7 @@ export function CustomSelect<T extends string | number>({
 
       <button
         type="button"
+        data-telemetry-item={`${label}: ${selectedOption ? selectedOption.label : placeholder}`}
         aria-labelledby={labelId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
@@ -87,6 +88,7 @@ export function CustomSelect<T extends string | number>({
                   key={String(option.value)}
                   type="button"
                   role="option"
+                  data-telemetry-item={`${label} -> ${option.label}`}
                   aria-selected={isSelected}
                   onClick={() => {
                     onChange(option.value);

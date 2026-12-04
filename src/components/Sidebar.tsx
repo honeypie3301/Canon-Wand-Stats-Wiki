@@ -48,6 +48,7 @@ export function Sidebar({
               <button
                 key={cat.id}
                 type="button"
+                data-telemetry-item={cat.label}
                 onClick={() => handleSelect(cat.id)}
                 className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   isActive

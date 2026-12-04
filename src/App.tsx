@@ -124,6 +124,84 @@ function WikiShell() {
   }, []);
 
   useEffect(() => {
+    const cleanSnippet = (raw: string | null | undefined, max = 56): string =>
+      (raw || '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+    const resolveClickedTarget = (target: HTMLElement): { label: string; category: string } => {
+      const explicitEl = target.closest<HTMLElement>(
+        '[data-telemetry-item], [data-telemetry-target], [data-telemetry]'
+      );
+      if (explicitEl) {
+        const val = cleanSnippet(
+          explicitEl.getAttribute('data-telemetry-item') ||
+            explicitEl.getAttribute('data-telemetry-target') ||
+            explicitEl.getAttribute('data-telemetry')
+        );
+        if (val) return { label: val, category: 'item' };
+      }
+
+      const link = target.closest<HTMLAnchorElement>('a[href]');
+      if (link) {
+        const label = cleanSnippet(
+          link.getAttribute('aria-label') || link.getAttribute('title') || link.textContent
+        );
+        return { label: label || cleanSnippet(link.getAttribute('href')) || 'Link', category: 'link' };
+      }
+
+      const control = target.closest<HTMLElement>(
+        'button, [role="button"], [role="option"], [role="tab"], [role="switch"], summary'
+      );
+      if (control) {
+        const primaryEl = control.querySelector('h1, h2, h3, h4, strong, span:not(.sr-only)');
+        const label = cleanSnippet(
+          control.getAttribute('aria-label') ||
+            control.getAttribute('title') ||
+            primaryEl?.textContent ||
+            control.textContent
+        );
+        return { label: label || 'Button', category: 'button' };
+      }
+
+      const inputEl = target.closest<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        'input, textarea, select'
+      );
+      if (inputEl) {
+        const aria = cleanSnippet(
+          inputEl.getAttribute('aria-label') || inputEl.getAttribute('placeholder') || inputEl.id
+        );
+        return { label: aria ? `Input: ${aria}` : `Input (${inputEl.type || 'text'})`, category: 'input' };
+      }
+
+      const row = target.closest<HTMLTableRowElement>('tr');
+      if (row) {
+        const firstCell = row.querySelector('td, th');
+        const cellText = cleanSnippet(firstCell?.textContent || row.textContent, 48);
+        if (cellText) return { label: `Row: ${cellText}`, category: 'table' };
+      }
+
+      const leaf = target.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, li, dt, dd, p, code, strong, td, th, label');
+      if (leaf) {
+        const text = cleanSnippet(leaf.textContent, 52);
+        if (text) return { label: text, category: 'content' };
+      }
+
+      const directText = cleanSnippet(target.textContent, 52);
+      if (directText) return { label: directText, category: 'content' };
+
+      const container = target.closest<HTMLElement>('article, section, nav, aside, header, footer, main');
+      if (container) {
+        const heading = container.querySelector('h1, h2, h3, h4');
+        const headingText = cleanSnippet(
+          container.getAttribute('aria-label') || heading?.textContent,
+          48
+        );
+        if (headingText) return { label: `Area: ${headingText}`, category: 'area' };
+        return { label: `Area: ${container.tagName.toLowerCase()}`, category: 'area' };
+      }
+
+      return { label: `Element: ${target.tagName.toLowerCase()}`, category: 'page' };
+    };
+
     const onDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -134,27 +212,16 @@ function WikiShell() {
       ) {
         return;
       }
-      const actionEl = target.closest(
-        'button, a, [role="button"], [role="option"]'
-      ) as HTMLElement | null;
-      if (!actionEl) return;
-      const label = (
-        actionEl.getAttribute('aria-label') ||
-        actionEl.textContent ||
-        ''
-      )
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 64);
+      const { label, category } = resolveClickedTarget(target);
       if (!label) return;
       void trackTelemetryClick({
         page: activeCategoryRef.current,
         target: label,
-        category: 'interaction',
+        category,
       });
     };
-    document.addEventListener('click', onDocumentClick, true);
-    return () => document.removeEventListener('click', onDocumentClick, true);
+    window.addEventListener('click', onDocumentClick, { capture: true });
+    return () => window.removeEventListener('click', onDocumentClick, { capture: true });
   }, []);
 
   useEffect(() => {
@@ -342,6 +409,7 @@ function WikiShell() {
               )}
               <button
                 type="button"
+                aria-label="Canon Wand Stats Overview"
                 onClick={() => handleSelectCategory('overview')}
                 className="m-0 inline border-0 bg-transparent p-0 font-bold tracking-tight text-inherit transition-colors duration-150 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
