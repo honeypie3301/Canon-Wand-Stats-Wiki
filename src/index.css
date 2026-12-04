@@ -201,4 +201,33 @@ html.bw-custom-cursor-active .active\:cursor-grabbing:active * {
   cursor: var(--bw-cursor-grabbing, var(--bw-cursor-default, auto)) !important;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-accent-border) var(--ui-surface);
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--ui-surface);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--ui-accent-border);
+  border-radius: 9999px;
+  border: 2px solid var(--ui-surface);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ui-accent);
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--ui-surface);
+}
+
+
 

@@ -116,6 +116,20 @@ export default function StatsModal({
   const [isDeviceIgnored, setIsDeviceIgnored] = useState<boolean>(
     () => typeof localStorage !== 'undefined' && localStorage.getItem('wiki_telemetry_ignore_device') === 'true'
   );
+  const [hideOwnLogs, setHideOwnLogs] = useState<boolean>(() => {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('wiki_telemetry_hide_own_logs') === 'true') {
+        return true;
+      }
+      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('wiki_telemetry_hide_own_logs') === 'true') {
+        return true;
+      }
+      if (typeof document !== 'undefined' && /(?:^|;\s*)wiki_telemetry_hide_own_logs=true/.test(document.cookie)) {
+        return true;
+      }
+    } catch {}
+    return false;
+  });
 
   const visitorId = useMemo(() => getOrCreateVisitorId(), []);
   const shortVisitorId = visitorId.substring(0, 12);
@@ -250,10 +264,26 @@ export default function StatsModal({
     }
   };
 
+  const toggleHideOwnLogs = () => {
+    const next = !hideOwnLogs;
+    const serialized = next ? 'true' : 'false';
+    try {
+      localStorage.setItem('wiki_telemetry_hide_own_logs', serialized);
+    } catch {}
+    try {
+      sessionStorage.setItem('wiki_telemetry_hide_own_logs', serialized);
+    } catch {}
+    try {
+      document.cookie = `wiki_telemetry_hide_own_logs=${serialized}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {}
+    setHideOwnLogs(next);
+  };
+
   const filteredLogs = useMemo(() => {
     if (!stats?.logs) return [];
     const q = visitorFilter.trim().toLowerCase();
     return stats.logs.filter((log) => {
+      if (hideOwnLogs && log.visitorId === shortVisitorId) return false;
       if (logFilter === 'unique' && log.type !== 'unique') return false;
       if (logFilter === 'repeat' && log.type !== 'repeat') return false;
       if (logFilter === 'click' && log.type !== 'click') return false;
@@ -271,7 +301,7 @@ export default function StatsModal({
       }
       return true;
     });
-  }, [stats, logFilter, visitorFilter]);
+  }, [stats, hideOwnLogs, shortVisitorId, logFilter, visitorFilter]);
 
   const sortedPageViews = useMemo(() => {
     if (!stats?.pageViews) return [];
@@ -400,6 +430,17 @@ export default function StatsModal({
                   </button>
                   <button
                     type="button"
+                    onClick={toggleHideOwnLogs}
+                    className={`rounded-lg border px-3 py-1.5 font-medium transition-colors ${
+                      hideOwnLogs
+                        ? 'border-accent-border bg-accent-soft text-accent-text'
+                        : 'border-line bg-canvas text-ink hover:border-accent/60'
+                    }`}
+                  >
+                    {hideOwnLogs ? 'Showing Others Only' : 'Hide My Logs'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleLock}
                     className="rounded-lg border border-line bg-canvas px-3 py-1.5 font-medium text-ink-muted transition-colors hover:text-ink"
                   >
@@ -509,7 +550,12 @@ export default function StatsModal({
                             <td className="max-w-[200px] truncate px-3 py-2 text-ink">
                               {log.target ? `${log.target} (${log.page || log.slug})` : log.slug}
                             </td>
-                            <td className="px-3 py-2 text-ink-muted">{log.visitorId}</td>
+                            <td className="px-3 py-2 text-ink-muted">
+                              {log.visitorId}
+                              {log.visitorId === shortVisitorId && (
+                                <span className="ml-1.5 text-[10px] text-accent">(you)</span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-ink-subtle">
                               {log.os || '—'} · {log.browser || '—'}
                             </td>
