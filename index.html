@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Canon Wand Stats Wiki — Hogwarts Legacy Mod</title>
+    <meta name="description" content="Lightweight player guide and interactive wand stat calculator for Canon Wand Stats in Hogwarts Legacy." />
+    <meta property="og:title" content="Canon Wand Stats Wiki — Hogwarts Legacy Mod" />
+    <meta property="og:description" content="Explore wand woods, cores, iconic pairings, length and flexibility tuning, and the interactive wand stat simulator for Hogwarts Legacy." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var valid = { gryffindor: 1, slytherin: 1, ravenclaw: 1, hufflepuff: 1 };
+        var key = 'canon_wand_wiki_house_theme';
+        var theme = null;
+        try { theme = localStorage.getItem(key); } catch (e) {}
+        if (!valid[theme]) { try { theme = sessionStorage.getItem(key); } catch (e) {} }
+        if (!valid[theme]) {
+          try {
+            var m = document.cookie.match(/(?:^|;\s*)canon_wand_wiki_house_theme=([a-z]+)/);
+            if (m) theme = m[1];
+          } catch (e) {}
+        }
+        if (!valid[theme]) theme = 'gryffindor';
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
+  </head>
+  <body class="bg-canvas text-ink antialiased selection:bg-accent/25 selection:text-ink">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

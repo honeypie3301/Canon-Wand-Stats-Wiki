@@ -1,0 +1,143 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--ui-canvas);
+  --color-surface: var(--ui-surface);
+  --color-surface-alt: var(--ui-surface-alt);
+  --color-line: var(--ui-line);
+  --color-line-soft: var(--ui-line-soft);
+  --color-ink: var(--ui-ink);
+  --color-ink-muted: var(--ui-ink-muted);
+  --color-ink-subtle: var(--ui-ink-subtle);
+  --color-accent: var(--ui-accent);
+  --color-accent-hover: var(--ui-accent-hover);
+  --color-accent-soft: var(--ui-accent-soft);
+  --color-accent-ink: var(--ui-accent-ink);
+  --color-accent-text: var(--ui-accent-text);
+  --color-accent-border: var(--ui-accent-border);
+}
+
+:root,
+[data-theme="gryffindor"] {
+  color-scheme: dark;
+  --ui-canvas: #0f0a0b;
+  --ui-surface: #171012;
+  --ui-surface-alt: #211619;
+  --ui-line: #342126;
+  --ui-line-soft: #25171b;
+  --ui-ink: #f3ecea;
+  --ui-ink-muted: #c4b2af;
+  --ui-ink-subtle: #8f7976;
+  --ui-accent: #d9a441;
+  --ui-accent-hover: #e7b75c;
+  --ui-accent-soft: #2b1d14;
+  --ui-accent-ink: #110b09;
+  --ui-accent-text: #f7dda4;
+  --ui-accent-border: #784f23;
+}
+
+[data-theme="slytherin"] {
+  color-scheme: dark;
+  --ui-canvas: #080c0a;
+  --ui-surface: #0e1512;
+  --ui-surface-alt: #141e1a;
+  --ui-line: #1f3028;
+  --ui-line-soft: #16221c;
+  --ui-ink: #e8efea;
+  --ui-ink-muted: #a6b8ad;
+  --ui-ink-subtle: #6f8578;
+  --ui-accent: #5ca67e;
+  --ui-accent-hover: #74be96;
+  --ui-accent-soft: #12261c;
+  --ui-accent-ink: #070c09;
+  --ui-accent-text: #c2e8d3;
+  --ui-accent-border: #2a543e;
+}
+
+[data-theme="ravenclaw"] {
+  color-scheme: dark;
+  --ui-canvas: #080b14;
+  --ui-surface: #0f1423;
+  --ui-surface-alt: #161e33;
+  --ui-line: #232f4f;
+  --ui-line-soft: #192138;
+  --ui-ink: #ebf0fa;
+  --ui-ink-muted: #a6b3cf;
+  --ui-ink-subtle: #6f7e9e;
+  --ui-accent: #c4935c;
+  --ui-accent-hover: #d6a670;
+  --ui-accent-soft: #1b243b;
+  --ui-accent-ink: #090c15;
+  --ui-accent-text: #f2d5b3;
+  --ui-accent-border: #5e4a35;
+}
+
+[data-theme="hufflepuff"] {
+  color-scheme: dark;
+  --ui-canvas: #0d0b07;
+  --ui-surface: #16130c;
+  --ui-surface-alt: #201b12;
+  --ui-line: #30291b;
+  --ui-line-soft: #221d13;
+  --ui-ink: #f3efe4;
+  --ui-ink-muted: #c2b9a3;
+  --ui-ink-subtle: #8c826b;
+  --ui-accent: #e5b842;
+  --ui-accent-hover: #f0c85e;
+  --ui-accent-soft: #292110;
+  --ui-accent-ink: #0d0b07;
+  --ui-accent-text: #fce59c;
+  --ui-accent-border: #705820;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: var(--ui-canvas);
+    color: var(--ui-ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes cursor-ripple {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+

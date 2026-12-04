@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "Visitor": {
+      "title": "Visitor",
+      "description": "Tracks unique and repeat wiki visitors by persistent visitor ID.",
+      "type": "object",
+      "properties": {
+        "firstVisit": { "type": "string", "format": "date-time" },
+        "lastVisit": { "type": "string", "format": "date-time" },
+        "os": { "type": "string", "maxLength": 64 },
+        "browser": { "type": "string", "maxLength": 64 },
+        "deviceType": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["lastVisit"]
+    },
+    "GlobalStats": {
+      "title": "GlobalStats",
+      "description": "Aggregated visit counters and per-category page view totals.",
+      "type": "object",
+      "properties": {
+        "totalCount": { "type": "number" },
+        "uniqueCount": { "type": "number" },
+        "repeatCount": { "type": "number" },
+        "pageViews": { "type": "object" }
+      }
+    },
+    "CursorsRoom": {
+      "title": "CursorsRoom",
+      "description": "Active multiplayer cursor states per wiki category room.",
+      "type": "object",
+      "properties": {
+        "cursors": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "CursorsConfig": {
+      "title": "CursorsConfig",
+      "description": "Global multiplayer cursor display configuration.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "showClickRipples": { "type": "boolean" },
+        "showTrails": { "type": "boolean" },
+        "cursorSize": { "type": "number" },
+        "globalCursorStyleEnabled": { "type": "boolean" },
+        "globalCursorStyle": { "type": "string", "maxLength": 48 },
+        "globalTrailColorEnabled": { "type": "boolean" },
+        "globalTrailColor": { "type": "string", "maxLength": 16 },
+        "updatedBy": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "TelemetryLog": {
+      "title": "TelemetryLog",
+      "description": "Append-only stream of visits, clicks, tab focus/blur, and tab close events.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "maxLength": 32 },
+        "slug": { "type": "string", "maxLength": 128 },
+        "target": { "type": "string", "maxLength": 128 },
+        "page": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 64 },
+        "visitorId": { "type": "string", "maxLength": 32 },
+        "os": { "type": "string", "maxLength": 64 },
+        "browser": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["timestamp", "type", "slug", "visitorId"]
+    },
+    "HoneyLog": {
+      "title": "HoneyLog",
+      "description": "Audit log for unauthorized telemetry probe attempts.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "visitorId": { "type": "string", "maxLength": 32 },
+        "page": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 64 },
+        "target": { "type": "string", "maxLength": 128 },
+        "selector": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["timestamp", "visitorId", "page", "reason", "target"]
+    }
+  },
+  "firestore": {
+    "/visitors/{visitorId}": {
+      "schema": { "$ref": "#/entities/Visitor" },
+      "description": "Visitor profile documents keyed by anonymous visitor ID."
+    },
+    "/stats/{docId}": {
+      "schema": { "$ref": "#/entities/GlobalStats" },
+      "description": "Global counters, cursor room presence documents, and cursor configuration."
+    },
+    "/telemetry_logs/{logId}": {
+      "schema": { "$ref": "#/entities/TelemetryLog" },
+      "description": "Append-only visitor interaction and visibility event log."
+    },
+    "/honey_logs/{logId}": {
+      "schema": { "$ref": "#/entities/HoneyLog" },
+      "description": "Append-only unauthorized access probe log."
+    }
+  }
+}

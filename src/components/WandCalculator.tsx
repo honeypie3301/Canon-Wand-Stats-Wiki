@@ -1,0 +1,278 @@
+import { RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  CORES,
+  FLEXIBILITY_OPTIONS,
+  LENGTH_OPTIONS,
+  WOODS,
+  computeWandStats,
+  formatPct,
+} from '../data/wandData';
+import { CustomSelect, CustomSelectOption } from './CustomSelect';
+
+export function WandCalculator() {
+  const [woodKey, setWoodKey] = useState<string>('holly');
+  const [coreKey, setCoreKey] = useState<'dragon' | 'phoenix' | 'unicorn'>('phoenix');
+  const [lengthInches, setLengthInches] = useState<number>(11);
+  const [flexibility, setFlexibility] = useState<string>('Supple');
+  const [useTrueElder, setUseTrueElder] = useState<boolean>(true);
+
+  const woodOptions = useMemo<CustomSelectOption<string>[]>(
+    () =>
+      WOODS.map((w) => ({
+        value: w.key,
+        label: w.name,
+        desc: `${formatPct(w.spellDmg)} Spell Damage${
+          w.specialties.length > 0
+            ? ` · ${w.specialties.map((s) => `${s.label} ${formatPct(s.value)}`).join(', ')}`
+            : ''
+        }`,
+      })),
+    []
+  );
+
+  const coreOptions = useMemo<CustomSelectOption<'dragon' | 'phoenix' | 'unicorn'>[]>(
+    () =>
+      CORES.map((c) => ({
+        value: c.key,
+        label: c.name,
+        desc: `${formatPct(c.spellDmg)} Spell Dmg · ${formatPct(c.cooldown)} Cooldown`,
+      })),
+    []
+  );
+
+  const lengthOptions = useMemo<CustomSelectOption<number>[]>(
+    () =>
+      LENGTH_OPTIONS.map((len) => ({
+        value: len,
+        label: `${len}"`,
+        desc:
+          len <= 11
+            ? 'Short (-6% Cooldown)'
+            : len >= 13
+              ? 'Long (+6% Spell Dmg)'
+              : 'Medium (+3% Spell Dmg, -3% Cooldown)',
+      })),
+    []
+  );
+
+  const flexOptions = useMemo<CustomSelectOption<string>[]>(
+    () =>
+      FLEXIBILITY_OPTIONS.map((f) => {
+        const lower = f.toLowerCase();
+        const desc =
+          lower.includes('unyielding') || lower.includes('rigid') || lower.includes('solid')
+            ? 'Rigid class (+5% Spell Dmg)'
+            : lower.includes('supple') || lower.includes('swishy') || lower.includes('whippy')
+              ? 'Supple class (-5% Cooldown)'
+              : 'Balanced (No extra modifier)';
+        return {
+          value: f,
+          label: f,
+          desc,
+        };
+      }),
+    []
+  );
+
+  const result = useMemo(
+    () => computeWandStats(woodKey, coreKey, lengthInches, flexibility, useTrueElder),
+    [woodKey, coreKey, lengthInches, flexibility, useTrueElder]
+  );
+
+  const selectedWood = WOODS.find((w) => w.key === woodKey)!;
+  const selectedCore = CORES.find((c) => c.key === coreKey)!;
+
+  const handleReset = () => {
+    setWoodKey('holly');
+    setCoreKey('phoenix');
+    setLengthInches(11);
+    setFlexibility('Supple');
+    setUseTrueElder(true);
+  };
+
+  return (
+    <section aria-labelledby="calc-heading" className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line-soft pb-6">
+        <div className="min-w-0 space-y-2">
+          <p className="text-xs font-medium tracking-wider text-accent">
+            Interactive Tool <span aria-hidden="true">·</span> Exact Mod Math
+          </p>
+          <h1
+            id="calc-heading"
+            className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl"
+            style={{ textWrap: 'balance' }}
+          >
+            Wand Stat Builder
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
+            Choose your wand wood, core, length, and flexibility to preview the exact combat
+            multipliers applied in Hogwarts Legacy.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleReset}
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink whitespace-nowrap transition-colors duration-150 hover:border-accent/60 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Reset</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <div className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-6 xl:col-span-7">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <CustomSelect
+              label="Wand Wood"
+              value={woodKey}
+              onChange={setWoodKey}
+              options={woodOptions}
+            />
+
+            <CustomSelect
+              label="Wand Core"
+              value={coreKey}
+              onChange={(val) => setCoreKey(val)}
+              options={coreOptions}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <CustomSelect
+              label={`Wand Length (${lengthInches}")`}
+              value={lengthInches}
+              onChange={setLengthInches}
+              options={lengthOptions}
+            />
+
+            <CustomSelect
+              label="Flexibility"
+              value={flexibility}
+              onChange={setFlexibility}
+              options={flexOptions}
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-4 border-t border-line-soft pt-4">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium text-ink">True Elder Wand Override</p>
+              <p className="text-xs leading-relaxed text-ink-subtle">
+                On by default. Grants Deathly Hallow stats when Elder wood is paired with Dragon
+                Heartstring.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={useTrueElder}
+              onClick={() => setUseTrueElder((v) => !v)}
+              className={`min-h-[40px] shrink-0 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                useTrueElder
+                  ? 'border-accent-border bg-accent-soft text-accent-text'
+                  : 'border-line bg-canvas text-ink-muted hover:text-ink'
+              }`}
+            >
+              {useTrueElder ? 'Enabled' : 'Disabled'}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-6 xl:col-span-5">
+          <div className="space-y-1 border-b border-line-soft pb-4">
+            <p className="text-xs font-medium text-ink-subtle">Active Combat Profile</p>
+            <p className="text-base font-semibold text-accent-text">{result.summary}</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="rounded-lg border border-line-soft bg-canvas p-4">
+              <p className="text-xs text-ink-subtle">Spell Damage</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-ink">
+                {result.spellDmgMult.toFixed(2)}x
+              </p>
+              <p className="font-mono-tabular mt-0.5 text-xs text-accent">
+                {formatPct(result.spellDmgMult - 1)} vs vanilla
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-line-soft bg-canvas p-4">
+              <p className="text-xs text-ink-subtle">Cooldown Duration</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-ink">
+                {Math.round(result.cooldownMult * 100)}%
+              </p>
+              <p className="font-mono-tabular mt-0.5 text-xs text-ink-muted">
+                {result.cooldownRateScale.toFixed(2)}x recharge rate
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
+            <p className="font-semibold text-ink-muted">Stat Breakdown</p>
+            <ul className="space-y-2">
+              {result.breakdown.map((row, idx) => (
+                <li
+                  key={`${row.source}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 text-ink-muted"
+                >
+                  <span className="min-w-0 truncate">{row.source}</span>
+                  <span className="font-mono-tabular shrink-0 text-ink">
+                    {row.spellDmg !== 0 ? `${formatPct(row.spellDmg)} Dmg` : ''}
+                    {row.spellDmg !== 0 && row.cooldown !== 0 ? ' · ' : ''}
+                    {row.cooldown !== 0 ? `${formatPct(row.cooldown)} CD` : ''}
+                    {row.spellDmg === 0 && row.cooldown === 0 ? 'No change' : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {!result.isTrueElderOverride &&
+            (selectedWood.specialties.length > 0 ||
+              (result.matchedCombo && result.matchedCombo.retainedBonuses.length > 0) ||
+              selectedCore.ancientGain > 0 ||
+              selectedCore.defense > 0 ||
+              selectedCore.protego > 0) && (
+              <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
+                <p className="font-semibold text-ink-muted">
+                  Specialty Flavor Stats (Table Entries)
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink-muted">
+                  {selectedCore.ancientDmg > 0 && (
+                    <span className="font-mono-tabular">
+                      Ancient Magic Dmg {formatPct(selectedCore.ancientDmg)}
+                    </span>
+                  )}
+                  {selectedCore.ancientGain > 0 && (
+                    <span className="font-mono-tabular">
+                      Ancient Magic Gain {formatPct(selectedCore.ancientGain)}
+                    </span>
+                  )}
+                  {selectedCore.defense !== 0 && (
+                    <span className="font-mono-tabular">
+                      Defense {formatPct(selectedCore.defense)}
+                    </span>
+                  )}
+                  {selectedCore.protego !== 0 && (
+                    <span className="font-mono-tabular">
+                      Protego {formatPct(selectedCore.protego)}
+                    </span>
+                  )}
+                  {selectedWood.specialties.map((s) => (
+                    <span key={s.key} className="font-mono-tabular">
+                      {s.label} {formatPct(s.value)}
+                    </span>
+                  ))}
+                  {result.matchedCombo?.retainedBonuses.map((b) => (
+                    <span key={b.label} className="font-mono-tabular text-accent">
+                      {b.label} {formatPct(b.value)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /visitors/{visitorId} {
+      allow get: if isValidId(visitorId);
+      allow create: if isValidId(visitorId)
+                    && request.resource.data.keys().hasAll(['lastVisit'])
+                    && request.resource.data.keys().hasOnly(['firstVisit', 'lastVisit', 'os', 'browser', 'deviceType']);
+      allow update: if isValidId(visitorId)
+                    && request.resource.data.keys().hasOnly(['firstVisit', 'lastVisit', 'os', 'browser', 'deviceType']);
+      allow list, delete: if false;
+    }
+
+    match /stats/{docId} {
+      allow read: if docId == 'global' || docId == 'cursors_config' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
+      allow create, update: if docId == 'global' || docId == 'cursors_config' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
+      allow delete: if false;
+    }
+
+    match /telemetry_logs/{logId} {
+      allow read: if true;
+      allow create: if isValidId(logId)
+                    && request.resource.data.keys().hasAll(['timestamp', 'type', 'slug', 'visitorId'])
+                    && request.resource.data.visitorId is string && request.resource.data.visitorId.size() <= 32
+                    && request.resource.data.slug is string && request.resource.data.slug.size() <= 128
+                    && request.resource.data.type is string && request.resource.data.type.size() <= 32;
+      allow update, delete: if false;
+    }
+
+    match /honey_logs/{logId} {
+      allow read: if true;
+      allow create: if isValidId(logId)
+                    && request.resource.data.keys().hasAll(['timestamp', 'visitorId', 'page', 'reason', 'target'])
+                    && request.resource.data.visitorId is string && request.resource.data.visitorId.size() <= 32
+                    && request.resource.data.page is string && request.resource.data.page.size() <= 64
+                    && request.resource.data.reason is string && request.resource.data.reason.size() <= 64
+                    && request.resource.data.target is string && request.resource.data.target.size() <= 128;
+      allow update, delete: if false;
+    }
+  }
+}

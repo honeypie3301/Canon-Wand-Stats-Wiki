@@ -1,0 +1,6 @@
+{
+  "name": "Canon Wand Stats Wiki",
+  "description": "Lightweight dark-themed documentation wiki and wand stat calculator for the Canon Wand Stats UE4SS Lua mod (v1.0.5) for Hogwarts Legacy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

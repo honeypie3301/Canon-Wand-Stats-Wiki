@@ -1,0 +1,1149 @@
+import { useEffect, useState } from 'react';
+import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { db, firebaseConfigDetails, hasConfig } from '../lib/firebase';
+import { detectClientEnvironment } from './deviceInfo';
+import {
+  PointerBlockAnchor,
+  SelectionAnchor,
+  sanitizePointerAnchor,
+  sanitizeSelectionAnchor,
+} from './domAnchor';
+import { getOrCreateVisitorId } from './telemetry';
+
+export type CursorVariant = 'default' | 'pointer' | 'text' | 'grab' | 'grabbing';
+export type CursorStyleId = 'macos' | 'prismatic' | 'chroma-cur' | 'archival-nib' | 'crisp-pixel';
+
+export const CURSOR_PACK_META: ReadonlyArray<{
+  id: CursorStyleId;
+  name: string;
+  description: string;
+}> = [
+  { id: 'macos', name: 'macOS Pointer', description: 'Crisp black pointer with white rim' },
+  { id: 'prismatic', name: 'Prismatic Halo', description: 'Multi-hue outlined arrow' },
+  { id: 'chroma-cur', name: 'Tri-Tone Minimal', description: 'Sky arrow & copper accents' },
+  { id: 'archival-nib', name: 'Archival Nib', description: 'Gold calligraphy nib' },
+  { id: 'crisp-pixel', name: 'Razor Pixel', description: 'Sharp stepped retro cursor' },
+];
+
+export function normalizeCursorStyle(val: unknown): CursorStyleId {
+  if (
+    val === 'macos' ||
+    val === 'prismatic' ||
+    val === 'chroma-cur' ||
+    val === 'archival-nib' ||
+    val === 'crisp-pixel'
+  ) {
+    return val;
+  }
+  return 'macos';
+}
+
+export interface CursorsGlobalConfig {
+  enabled: boolean;
+  showClickRipples: boolean;
+  showTrails: boolean;
+  cursorSize: number;
+  globalCursorStyleEnabled?: boolean;
+  globalCursorStyle?: CursorStyleId;
+  globalTrailColorEnabled?: boolean;
+  globalTrailColor?: string;
+  updatedBy: string;
+  updatedAt: number;
+}
+
+export interface SelectionRect {
+  dx: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface RemoteCursorData {
+  sessionId: string;
+  visitorId: string;
+  color: string;
+  os: string;
+  browser: string;
+  deviceType: string;
+  slug: string;
+  dx: number;
+  y: number;
+  mw: number;
+  clicking: boolean;
+  clickSeq: number;
+  variant: CursorVariant;
+  cursorStyle?: CursorStyleId;
+  drawingTrail?: boolean;
+  trailColor?: string;
+  ap?: string;
+  ax?: number;
+  ay?: number;
+  selRects?: SelectionRect[];
+  selText?: string;
+  selAnchor?: SelectionAnchor;
+  ts: number;
+  active: boolean;
+  leaving?: boolean;
+}
+
+export interface TransportStatus {
+  firestoreConnected: boolean;
+  broadcastConnected: boolean;
+}
+
+export const DEFAULT_CURSORS_CONFIG: CursorsGlobalConfig = {
+  enabled: true,
+  showClickRipples: true,
+  showTrails: true,
+  cursorSize: 16.5,
+  updatedBy: 'SYSTEM',
+  updatedAt: 0,
+};
+
+const CURSOR_PALETTE = [
+  '#d4b06a',
+  '#34d399',
+  '#38bdf8',
+  '#f472b6',
+  '#a78bfa',
+  '#fb7185',
+  '#2dd4bf',
+  '#fb923c',
+];
+
+const LOCAL_HIDE_STORAGE_KEY = 'wiki_cursors_local_hide';
+const LOCAL_STYLE_STORAGE_KEY = 'wiki_cursor_style_v1';
+const LOCAL_TRAIL_COLOR_KEY = 'wiki_cursor_trail_color_v1';
+const LOCAL_STEALTH_STORAGE_KEY = 'wiki_cursor_stealth_v1';
+const CONFIG_CACHE_KEY = 'wiki_cursors_config_cache';
+
+const HEARTBEAT_INTERVAL_MS = 7000;
+const STALE_CURSOR_MS = 22000;
+const LEAVE_FADEOUT_MS = 340;
+const FIRESTORE_THROTTLE_MS = 180;
+
+export function isValidHexColor(val: unknown): val is string {
+  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+}
+
+export function getVisitorColor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return CURSOR_PALETTE[hash % CURSOR_PALETTE.length];
+}
+
+const cachedVisitorId = getOrCreateVisitorId();
+const cachedShortVisitorId = cachedVisitorId.substring(0, 12);
+const cachedColor = getVisitorColor(cachedShortVisitorId);
+const cachedClientEnv = detectClientEnvironment();
+
+const cachedIsDesktop = (() => {
+  if (typeof window === 'undefined') return false;
+  if (cachedClientEnv.deviceType !== 'Desktop') return false;
+  if (typeof window.matchMedia === 'function') {
+    return (
+      window.matchMedia('(pointer: fine)').matches ||
+      window.matchMedia('(any-pointer: fine)').matches
+    );
+  }
+  return true;
+})();
+
+export function getLocalVisitorId(): string {
+  return cachedVisitorId;
+}
+
+export function getLocalVisitorColor(): string {
+  return cachedColor;
+}
+
+export const LOCAL_SESSION_ID =
+  'c_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36).slice(-4);
+
+export function isDesktopPointerCapable(): boolean {
+  return cachedIsDesktop;
+}
+
+function sanitizeSlug(slug: string): string {
+  return (slug || 'overview').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'overview';
+}
+
+let currentConfig: CursorsGlobalConfig = (() => {
+  if (typeof window !== 'undefined') {
+    try {
+      const cached = localStorage.getItem(CONFIG_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (typeof parsed?.enabled === 'boolean') {
+          const cachedSize =
+            typeof parsed?.cursorSize === 'number' && Number.isFinite(parsed.cursorSize)
+              ? Math.max(5, Math.min(42, Math.round(parsed.cursorSize * 10) / 10))
+              : DEFAULT_CURSORS_CONFIG.cursorSize;
+          return { ...DEFAULT_CURSORS_CONFIG, ...parsed, cursorSize: cachedSize };
+        }
+      }
+    } catch {}
+  }
+  return { ...DEFAULT_CURSORS_CONFIG };
+})();
+
+let localHide = (() => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(LOCAL_HIDE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+})();
+
+let localCursorStyle: CursorStyleId = (() => {
+  try {
+    const saved = localStorage.getItem(LOCAL_STYLE_STORAGE_KEY);
+    return normalizeCursorStyle(saved);
+  } catch {
+    return 'macos';
+  }
+})();
+
+let localTrailColor: string = (() => {
+  try {
+    const saved = localStorage.getItem(LOCAL_TRAIL_COLOR_KEY);
+    if (isValidHexColor(saved)) return saved;
+  } catch {}
+  return cachedColor;
+})();
+
+let stealthInspection = (() => {
+  try {
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(LOCAL_STEALTH_STORAGE_KEY) === 'true'
+    );
+  } catch {
+    return false;
+  }
+})();
+
+let activeSlug = 'overview';
+const remoteCursors = new Map<string, RemoteCursorData>();
+const globalPeers = new Map<string, RemoteCursorData>();
+let telemetryWatcherCount = 0;
+let followedSessionId: string | null = null;
+
+const transportStatus: TransportStatus = {
+  firestoreConnected: false,
+  broadcastConnected: false,
+};
+
+let broadcastChannel: BroadcastChannel | null = null;
+let unsubscribeConfigSnap: (() => void) | null = null;
+let unsubscribeRoomSnap: (() => void) | null = null;
+let unsubscribeGlobalRoomsSnap: (() => void) | null = null;
+let staleSweepTimer: ReturnType<typeof setInterval> | null = null;
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let isEngineStarted = false;
+
+let lastLocalCursor: {
+  dx: number;
+  y: number;
+  mw: number;
+  clicking: boolean;
+  clickSeq: number;
+  variant: CursorVariant;
+  drawingTrail: boolean;
+  ap?: string;
+  ax?: number;
+  ay?: number;
+  selRects: SelectionRect[];
+  selText: string;
+  selAnchor?: SelectionAnchor;
+  ts: number;
+} | null = null;
+
+let lastFirestoreSentAt = 0;
+let firestoreThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+
+const configListeners = new Set<(cfg: CursorsGlobalConfig) => void>();
+const localHideListeners = new Set<(hidden: boolean) => void>();
+const localStyleListeners = new Set<(style: CursorStyleId) => void>();
+const localTrailColorListeners = new Set<(color: string) => void>();
+const rosterListeners = new Set<(list: RemoteCursorData[]) => void>();
+const frameListeners = new Set<() => void>();
+const transportListeners = new Set<(status: TransportStatus) => void>();
+const globalPresenceListeners = new Set<() => void>();
+const followListeners = new Set<(sessionId: string | null) => void>();
+const stealthListeners = new Set<(stealth: boolean) => void>();
+
+function notifyConfigListeners() {
+  configListeners.forEach((cb) => {
+    try {
+      cb(currentConfig);
+    } catch {}
+  });
+}
+
+function notifyTransportListeners() {
+  const snapshot = { ...transportStatus };
+  transportListeners.forEach((cb) => {
+    try {
+      cb(snapshot);
+    } catch {}
+  });
+}
+
+function notifyFrameListeners() {
+  frameListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {}
+  });
+}
+
+let rosterThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+function notifyRosterListeners(immediate = false) {
+  const emit = () => {
+    const list = Array.from(remoteCursors.values()).sort((a, b) => b.ts - a.ts);
+    rosterListeners.forEach((cb) => {
+      try {
+        cb(list);
+      } catch {}
+    });
+  };
+  if (immediate) {
+    if (rosterThrottleTimer) {
+      clearTimeout(rosterThrottleTimer);
+      rosterThrottleTimer = null;
+    }
+    emit();
+    return;
+  }
+  if (!rosterThrottleTimer) {
+    rosterThrottleTimer = setTimeout(() => {
+      rosterThrottleTimer = null;
+      emit();
+    }, 250);
+  }
+}
+
+let globalPresenceThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+function notifyGlobalPresenceListeners(immediate = false) {
+  const emit = () => {
+    globalPresenceListeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {}
+    });
+  };
+  if (immediate) {
+    if (globalPresenceThrottleTimer) {
+      clearTimeout(globalPresenceThrottleTimer);
+      globalPresenceThrottleTimer = null;
+    }
+    emit();
+    return;
+  }
+  if (!globalPresenceThrottleTimer) {
+    globalPresenceThrottleTimer = setTimeout(() => {
+      globalPresenceThrottleTimer = null;
+      emit();
+    }, 250);
+  }
+}
+
+const leaveCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearLeaveTimer(sessionId: string) {
+  const t = leaveCleanupTimers.get(sessionId);
+  if (t) {
+    clearTimeout(t);
+    leaveCleanupTimers.delete(sessionId);
+  }
+}
+
+function scheduleCursorFadeOut(sessionId: string) {
+  const existing = remoteCursors.get(sessionId);
+  if (!existing || existing.leaving) return;
+  remoteCursors.set(sessionId, { ...existing, active: false, leaving: true });
+  notifyFrameListeners();
+  notifyRosterListeners(true);
+  clearLeaveTimer(sessionId);
+  const timer = setTimeout(() => {
+    leaveCleanupTimers.delete(sessionId);
+    const cur = remoteCursors.get(sessionId);
+    if (cur?.leaving) {
+      remoteCursors.delete(sessionId);
+      notifyFrameListeners();
+      notifyRosterListeners(true);
+    }
+  }, LEAVE_FADEOUT_MS);
+  leaveCleanupTimers.set(sessionId, timer);
+}
+
+function removeRemoteCursor(sessionId: string, expectedSlug?: string) {
+  const existing = remoteCursors.get(sessionId);
+  if (!existing) return;
+  if (expectedSlug && existing.slug !== expectedSlug) return;
+  scheduleCursorFadeOut(sessionId);
+}
+
+function ingestRemoteCursor(c: RemoteCursorData, source: 'firestore' | 'broadcast') {
+  if (!c || !c.sessionId || c.sessionId === LOCAL_SESSION_ID) return;
+  if (!c.active) {
+    removeRemoteCursor(c.sessionId, c.slug);
+    return;
+  }
+  if (c.slug !== activeSlug) return;
+
+  const existing = remoteCursors.get(c.sessionId);
+  if (existing && existing.ts > c.ts && source === 'firestore' && !existing.leaving) return;
+
+  clearLeaveTimer(c.sessionId);
+
+  const sanitizedAnchor = sanitizePointerAnchor({ ap: c.ap, ax: c.ax, ay: c.ay });
+  const sanitizedSelAnchor = sanitizeSelectionAnchor(c.selAnchor);
+
+  const normalized: RemoteCursorData = {
+    sessionId: c.sessionId,
+    visitorId: c.visitorId || 'wiz_peer',
+    color: c.color || getVisitorColor(c.visitorId || c.sessionId),
+    os: c.os || 'Unknown',
+    browser: c.browser || 'Unknown',
+    deviceType: c.deviceType || 'Desktop',
+    slug: c.slug || activeSlug,
+    dx: Number(c.dx) || 0,
+    y: Number(c.y) || 0,
+    mw: Number(c.mw) || 0,
+    clicking: Boolean(c.clicking),
+    clickSeq: Number(c.clickSeq) || 0,
+    variant: c.variant || 'default',
+    cursorStyle: normalizeCursorStyle(c.cursorStyle),
+    drawingTrail: Boolean(c.drawingTrail),
+    trailColor: isValidHexColor(c.trailColor) ? c.trailColor : c.color,
+    ...(sanitizedAnchor ? sanitizedAnchor : {}),
+    selRects: Array.isArray(c.selRects) ? c.selRects.slice(0, 32) : undefined,
+    selText: typeof c.selText === 'string' ? c.selText.slice(0, 120) : undefined,
+    ...(sanitizedSelAnchor ? { selAnchor: sanitizedSelAnchor } : {}),
+    ts: Number(c.ts) || Date.now(),
+    active: true,
+    leaving: false,
+  };
+
+  remoteCursors.set(c.sessionId, normalized);
+  notifyFrameListeners();
+  notifyRosterListeners();
+}
+
+function applyConfigLocally(incoming: Partial<CursorsGlobalConfig>, relayToBroadcast = true) {
+  if (
+    typeof incoming.updatedAt === 'number' &&
+    incoming.updatedAt > 0 &&
+    currentConfig.updatedAt > 0 &&
+    incoming.updatedAt < currentConfig.updatedAt
+  ) {
+    return;
+  }
+
+  const clampedSize =
+    typeof incoming.cursorSize === 'number' && Number.isFinite(incoming.cursorSize)
+      ? Math.max(5, Math.min(42, Math.round(incoming.cursorSize * 10) / 10))
+      : currentConfig.cursorSize;
+
+  currentConfig = {
+    ...currentConfig,
+    ...incoming,
+    cursorSize: clampedSize,
+  };
+
+  try {
+    localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(currentConfig));
+  } catch {}
+
+  if (!currentConfig.enabled) {
+    remoteCursors.clear();
+    notifyRosterListeners(true);
+    notifyFrameListeners();
+  }
+  notifyConfigListeners();
+
+  if (relayToBroadcast && broadcastChannel) {
+    try {
+      broadcastChannel.postMessage({
+        type: 'cursors:config',
+        config: currentConfig,
+        origin: LOCAL_SESSION_ID,
+      });
+    } catch {}
+  }
+}
+
+function subscribeFirestoreConfig() {
+  if (!hasConfig || !db || unsubscribeConfigSnap) return;
+  try {
+    const configRef = doc(db, 'stats', 'cursors_config');
+    unsubscribeConfigSnap = onSnapshot(
+      configRef,
+      (snap) => {
+        transportStatus.firestoreConnected = true;
+        notifyTransportListeners();
+        if (snap.exists()) {
+          applyConfigLocally(snap.data() as Partial<CursorsGlobalConfig>, true);
+        }
+      },
+      () => {}
+    );
+  } catch {}
+}
+
+function subscribeFirestoreRoom(slug: string) {
+  if (unsubscribeRoomSnap) {
+    unsubscribeRoomSnap();
+    unsubscribeRoomSnap = null;
+  }
+  if (!hasConfig || !db) return;
+  try {
+    const roomDocId = `cursors_room_${sanitizeSlug(slug)}`;
+    const roomRef = doc(db, 'stats', roomDocId);
+    unsubscribeRoomSnap = onSnapshot(
+      roomRef,
+      (snap) => {
+        transportStatus.firestoreConnected = true;
+        notifyTransportListeners();
+        if (!snap.exists()) return;
+        const data = snap.data() as { cursors?: Record<string, RemoteCursorData> };
+        const cursorsMap = data?.cursors;
+        if (!cursorsMap || typeof cursorsMap !== 'object') return;
+        const now = Date.now();
+        const activeIds = new Set<string>();
+        for (const [sid, c] of Object.entries(cursorsMap)) {
+          if (!c || typeof c !== 'object' || sid === LOCAL_SESSION_ID) continue;
+          if (!c.active || now - Number(c.ts || 0) > STALE_CURSOR_MS) {
+            removeRemoteCursor(sid, slug);
+          } else {
+            activeIds.add(sid);
+            ingestRemoteCursor({ ...c, sessionId: sid, slug }, 'firestore');
+          }
+        }
+        for (const [sid, existing] of remoteCursors.entries()) {
+          if (
+            existing.slug === slug &&
+            !existing.leaving &&
+            !activeIds.has(sid) &&
+            now - existing.ts > 2000
+          ) {
+            scheduleCursorFadeOut(sid);
+          }
+        }
+        notifyFrameListeners();
+        notifyRosterListeners();
+      },
+      () => {}
+    );
+  } catch {}
+}
+
+function buildLocalPayload(
+  coords: {
+    dx: number;
+    y: number;
+    mw: number;
+    clicking: boolean;
+    clickSeq: number;
+    variant: CursorVariant;
+    drawingTrail?: boolean;
+    ap?: string;
+    ax?: number;
+    ay?: number;
+    selRects: SelectionRect[];
+    selText: string;
+    selAnchor?: SelectionAnchor;
+    ts: number;
+  },
+  active: boolean
+): RemoteCursorData {
+  const validAnchor = sanitizePointerAnchor({ ap: coords.ap, ax: coords.ax, ay: coords.ay });
+  const validSelAnchor = sanitizeSelectionAnchor(coords.selAnchor);
+  return {
+    sessionId: LOCAL_SESSION_ID,
+    visitorId: cachedShortVisitorId,
+    color: cachedColor,
+    os: cachedClientEnv.os,
+    browser: cachedClientEnv.browser,
+    deviceType: cachedClientEnv.deviceType,
+    slug: activeSlug,
+    dx: Math.round(coords.dx * 10) / 10,
+    y: Math.round(coords.y * 10) / 10,
+    mw: Math.round(coords.mw),
+    clicking: coords.clicking,
+    clickSeq: coords.clickSeq,
+    variant: coords.variant,
+    cursorStyle: localCursorStyle,
+    drawingTrail: Boolean(coords.drawingTrail),
+    trailColor: localTrailColor,
+    ...(validAnchor ? validAnchor : {}),
+    selRects: coords.selRects,
+    selText: coords.selText,
+    ...(validSelAnchor ? { selAnchor: validSelAnchor } : {}),
+    ts: coords.ts,
+    active,
+  };
+}
+
+function sendFirestoreCursorPayload(payload: RemoteCursorData, targetSlug = payload.slug) {
+  if (!hasConfig || !db) return;
+  try {
+    const roomDocId = `cursors_room_${sanitizeSlug(targetSlug)}`;
+    const roomRef = doc(db, 'stats', roomDocId);
+    void setDoc(
+      roomRef,
+      {
+        cursors: {
+          [LOCAL_SESSION_ID]: payload,
+        },
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    ).catch(() => {});
+  } catch {}
+}
+
+function flushLeaveBeacon(targetSlug: string) {
+  if (!hasConfig || !targetSlug) return;
+  try {
+    const roomDocId = `cursors_room_${sanitizeSlug(targetSlug)}`;
+    const projectId = firebaseConfigDetails.projectId;
+    const databaseId = firebaseConfigDetails.databaseId || '(default)';
+    const keyParam = firebaseConfigDetails.apiKey
+      ? `&key=${encodeURIComponent(firebaseConfigDetails.apiKey)}`
+      : '';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents/stats/${encodeURIComponent(
+      roomDocId
+    )}?updateMask.fieldPaths=cursors.${encodeURIComponent(LOCAL_SESSION_ID)}${keyParam}`;
+    const body = JSON.stringify({
+      fields: {
+        cursors: {
+          mapValue: {
+            fields: {
+              [LOCAL_SESSION_ID]: {
+                mapValue: {
+                  fields: {
+                    active: { booleanValue: false },
+                    ts: { integerValue: String(Date.now()) },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    void fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+function initBroadcastChannel() {
+  if (typeof BroadcastChannel === 'undefined' || broadcastChannel) return;
+  try {
+    broadcastChannel = new BroadcastChannel('canon_wand_live_cursors_v1');
+    transportStatus.broadcastConnected = true;
+    notifyTransportListeners();
+    broadcastChannel.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data;
+      if (!msg || msg.origin === LOCAL_SESSION_ID) return;
+      if (msg.type === 'cursor:update' && msg.cursor) {
+        ingestRemoteCursor(msg.cursor as RemoteCursorData, 'broadcast');
+      } else if (msg.type === 'cursor:leave' && msg.sessionId) {
+        removeRemoteCursor(msg.sessionId, msg.slug);
+      } else if (msg.type === 'cursors:config' && msg.config) {
+        applyConfigLocally(msg.config as Partial<CursorsGlobalConfig>, false);
+      }
+    };
+  } catch {}
+}
+
+export function initCursorSync(initialSlug: string): () => void {
+  activeSlug = initialSlug || 'overview';
+  if (isEngineStarted) {
+    subscribeFirestoreRoom(activeSlug);
+    return () => {};
+  }
+  isEngineStarted = true;
+  initBroadcastChannel();
+  subscribeFirestoreConfig();
+  subscribeFirestoreRoom(activeSlug);
+
+  staleSweepTimer = setInterval(() => {
+    const now = Date.now();
+    let swept = false;
+    for (const [sid, c] of remoteCursors.entries()) {
+      if (!c.leaving && now - c.ts > STALE_CURSOR_MS) {
+        scheduleCursorFadeOut(sid);
+        swept = true;
+      }
+    }
+    if (swept) {
+      notifyFrameListeners();
+      notifyRosterListeners(true);
+    }
+  }, 4000);
+
+  heartbeatTimer = setInterval(() => {
+    if (!currentConfig.enabled || stealthInspection || !lastLocalCursor) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const payload = buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true);
+    if (broadcastChannel) {
+      try {
+        broadcastChannel.postMessage({
+          type: 'cursor:update',
+          cursor: payload,
+          origin: LOCAL_SESSION_ID,
+        });
+      } catch {}
+    }
+    sendFirestoreCursorPayload(payload);
+  }, HEARTBEAT_INTERVAL_MS);
+
+  const handleUnload = () => {
+    if (broadcastChannel) {
+      try {
+        broadcastChannel.postMessage({
+          type: 'cursor:leave',
+          sessionId: LOCAL_SESSION_ID,
+          slug: activeSlug,
+          origin: LOCAL_SESSION_ID,
+        });
+      } catch {}
+    }
+    flushLeaveBeacon(activeSlug);
+  };
+
+  const handleVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      flushLeaveBeacon(activeSlug);
+    } else if (lastLocalCursor && currentConfig.enabled && !stealthInspection) {
+      const payload = buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true);
+      sendFirestoreCursorPayload(payload);
+    }
+  };
+
+  window.addEventListener('pagehide', handleUnload);
+  window.addEventListener('beforeunload', handleUnload);
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  return () => {
+    window.removeEventListener('pagehide', handleUnload);
+    window.removeEventListener('beforeunload', handleUnload);
+    document.removeEventListener('visibilitychange', handleVisibility);
+    if (staleSweepTimer) {
+      clearInterval(staleSweepTimer);
+      staleSweepTimer = null;
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (unsubscribeConfigSnap) {
+      unsubscribeConfigSnap();
+      unsubscribeConfigSnap = null;
+    }
+    if (unsubscribeRoomSnap) {
+      unsubscribeRoomSnap();
+      unsubscribeRoomSnap = null;
+    }
+    if (broadcastChannel) {
+      broadcastChannel.close();
+      broadcastChannel = null;
+    }
+    isEngineStarted = false;
+  };
+}
+
+export function setActiveCursorSlug(nextSlug: string) {
+  const clean = nextSlug || 'overview';
+  if (clean === activeSlug) return;
+  const oldSlug = activeSlug;
+  activeSlug = clean;
+
+  if (broadcastChannel) {
+    try {
+      broadcastChannel.postMessage({
+        type: 'cursor:leave',
+        sessionId: LOCAL_SESSION_ID,
+        slug: oldSlug,
+        origin: LOCAL_SESSION_ID,
+      });
+    } catch {}
+  }
+  flushLeaveBeacon(oldSlug);
+
+  remoteCursors.clear();
+  notifyFrameListeners();
+  notifyRosterListeners(true);
+  subscribeFirestoreRoom(activeSlug);
+
+  if (lastLocalCursor && currentConfig.enabled && !stealthInspection) {
+    const payload = buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true);
+    sendFirestoreCursorPayload(payload, activeSlug);
+  }
+}
+
+export function publishLocalCursor(input: {
+  dx: number;
+  y: number;
+  mw: number;
+  clicking: boolean;
+  clickSeq: number;
+  variant: CursorVariant;
+  drawingTrail?: boolean;
+  ap?: string;
+  ax?: number;
+  ay?: number;
+  selRects: SelectionRect[];
+  selText: string;
+  selAnchor?: SelectionAnchor;
+  immediate?: boolean;
+}) {
+  const now = Date.now();
+  lastLocalCursor = {
+    dx: input.dx,
+    y: input.y,
+    mw: input.mw,
+    clicking: input.clicking,
+    clickSeq: input.clickSeq,
+    variant: input.variant,
+    drawingTrail: Boolean(input.drawingTrail),
+    ap: input.ap,
+    ax: input.ax,
+    ay: input.ay,
+    selRects: input.selRects,
+    selText: input.selText,
+    selAnchor: input.selAnchor,
+    ts: now,
+  };
+
+  if (!currentConfig.enabled || stealthInspection) return;
+
+  const payload = buildLocalPayload(lastLocalCursor, true);
+
+  if (broadcastChannel) {
+    try {
+      broadcastChannel.postMessage({
+        type: 'cursor:update',
+        cursor: payload,
+        origin: LOCAL_SESSION_ID,
+      });
+    } catch {}
+  }
+
+  const elapsed = now - lastFirestoreSentAt;
+  if (input.immediate || elapsed >= FIRESTORE_THROTTLE_MS) {
+    if (firestoreThrottleTimer) {
+      clearTimeout(firestoreThrottleTimer);
+      firestoreThrottleTimer = null;
+    }
+    lastFirestoreSentAt = now;
+    sendFirestoreCursorPayload(payload);
+  } else if (!firestoreThrottleTimer) {
+    firestoreThrottleTimer = setTimeout(() => {
+      firestoreThrottleTimer = null;
+      if (!lastLocalCursor || !currentConfig.enabled || stealthInspection) return;
+      lastFirestoreSentAt = Date.now();
+      sendFirestoreCursorPayload(buildLocalPayload({ ...lastLocalCursor, ts: lastFirestoreSentAt }, true));
+    }, FIRESTORE_THROTTLE_MS - elapsed);
+  }
+}
+
+export function broadcastCursorConfigUpdate(
+  patch: Partial<CursorsGlobalConfig>,
+  updatedBy = cachedShortVisitorId
+) {
+  const next: CursorsGlobalConfig = {
+    ...currentConfig,
+    ...patch,
+    updatedBy,
+    updatedAt: Date.now(),
+  };
+  applyConfigLocally(next, true);
+  if (hasConfig && db) {
+    try {
+      void setDoc(doc(db, 'stats', 'cursors_config'), next, { merge: true }).catch(() => {});
+    } catch {}
+  }
+}
+
+export function getRemoteCursorsMap(): Map<string, RemoteCursorData> {
+  return remoteCursors;
+}
+
+export function subscribeCursorFrames(cb: () => void): () => void {
+  frameListeners.add(cb);
+  return () => {
+    frameListeners.delete(cb);
+  };
+}
+
+export function useCursorsConfig(): CursorsGlobalConfig {
+  const [cfg, setCfg] = useState<CursorsGlobalConfig>(currentConfig);
+  useEffect(() => {
+    configListeners.add(setCfg);
+    setCfg(currentConfig);
+    return () => {
+      configListeners.delete(setCfg);
+    };
+  }, []);
+  return cfg;
+}
+
+export function setLocalCursorHide(hidden: boolean) {
+  localHide = hidden;
+  try {
+    localStorage.setItem(LOCAL_HIDE_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch {}
+  localHideListeners.forEach((cb) => cb(localHide));
+}
+
+export function useLocalCursorHide(): [boolean, (hidden: boolean) => void] {
+  const [hidden, setHidden] = useState<boolean>(localHide);
+  useEffect(() => {
+    localHideListeners.add(setHidden);
+    return () => {
+      localHideListeners.delete(setHidden);
+    };
+  }, []);
+  return [hidden, setLocalCursorHide];
+}
+
+export function setLocalCursorStyle(style: CursorStyleId) {
+  localCursorStyle = normalizeCursorStyle(style);
+  try {
+    localStorage.setItem(LOCAL_STYLE_STORAGE_KEY, localCursorStyle);
+  } catch {}
+  localStyleListeners.forEach((cb) => cb(localCursorStyle));
+}
+
+export function useLocalCursorStyle(): [CursorStyleId, (style: CursorStyleId) => void] {
+  const [style, setStyle] = useState<CursorStyleId>(localCursorStyle);
+  useEffect(() => {
+    localStyleListeners.add(setStyle);
+    return () => {
+      localStyleListeners.delete(setStyle);
+    };
+  }, []);
+  return [style, setLocalCursorStyle];
+}
+
+export function setLocalTrailColor(color: string) {
+  if (!isValidHexColor(color)) return;
+  localTrailColor = color;
+  try {
+    localStorage.setItem(LOCAL_TRAIL_COLOR_KEY, color);
+  } catch {}
+  localTrailColorListeners.forEach((cb) => cb(localTrailColor));
+}
+
+export function useLocalTrailColor(): [string, (color: string) => void] {
+  const [color, setColor] = useState<string>(localTrailColor);
+  useEffect(() => {
+    localTrailColorListeners.add(setColor);
+    return () => {
+      localTrailColorListeners.delete(setColor);
+    };
+  }, []);
+  return [color, setLocalTrailColor];
+}
+
+export function setStealthInspection(stealth: boolean) {
+  stealthInspection = stealth;
+  try {
+    localStorage.setItem(LOCAL_STEALTH_STORAGE_KEY, stealth ? 'true' : 'false');
+  } catch {}
+  if (stealth) {
+    flushLeaveBeacon(activeSlug);
+    if (broadcastChannel) {
+      try {
+        broadcastChannel.postMessage({
+          type: 'cursor:leave',
+          sessionId: LOCAL_SESSION_ID,
+          slug: activeSlug,
+          origin: LOCAL_SESSION_ID,
+        });
+      } catch {}
+    }
+  } else if (lastLocalCursor && currentConfig.enabled) {
+    sendFirestoreCursorPayload(buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true));
+  }
+  stealthListeners.forEach((cb) => cb(stealthInspection));
+}
+
+export function useStealthInspection(): [boolean, (stealth: boolean) => void] {
+  const [stealth, setStealth] = useState<boolean>(stealthInspection);
+  useEffect(() => {
+    stealthListeners.add(setStealth);
+    return () => {
+      stealthListeners.delete(setStealth);
+    };
+  }, []);
+  return [stealth, setStealth];
+}
+
+export function useRemoteCursors(): RemoteCursorData[] {
+  const [list, setList] = useState<RemoteCursorData[]>(() =>
+    Array.from(remoteCursors.values()).sort((a, b) => b.ts - a.ts)
+  );
+  useEffect(() => {
+    rosterListeners.add(setList);
+    setList(Array.from(remoteCursors.values()).sort((a, b) => b.ts - a.ts));
+    return () => {
+      rosterListeners.delete(setList);
+    };
+  }, []);
+  return list;
+}
+
+export function useCursorTransportStatus(): TransportStatus {
+  const [status, setStatus] = useState<TransportStatus>(transportStatus);
+  useEffect(() => {
+    transportListeners.add(setStatus);
+    setStatus({ ...transportStatus });
+    return () => {
+      transportListeners.delete(setStatus);
+    };
+  }, []);
+  return status;
+}
+
+function startTelemetryPresenceStream() {
+  if (hasConfig && db && !unsubscribeGlobalRoomsSnap) {
+    try {
+      unsubscribeGlobalRoomsSnap = onSnapshot(
+        collection(db, 'stats'),
+        (querySnap) => {
+          if (telemetryWatcherCount <= 0) return;
+          const now = Date.now();
+          const nextMap = new Map<string, RemoteCursorData>();
+          querySnap.forEach((docSnap) => {
+            if (!docSnap.id.startsWith('cursors_room_')) return;
+            const slug = docSnap.id.slice('cursors_room_'.length) || 'overview';
+            const data = docSnap.data() as { cursors?: Record<string, RemoteCursorData> };
+            const cursorsMap = data?.cursors;
+            if (!cursorsMap || typeof cursorsMap !== 'object') return;
+            for (const [sid, c] of Object.entries(cursorsMap)) {
+              if (!c || typeof c !== 'object' || sid === LOCAL_SESSION_ID) continue;
+              if (c.active && now - Number(c.ts || 0) <= STALE_CURSOR_MS) {
+                nextMap.set(sid, {
+                  ...c,
+                  sessionId: sid,
+                  slug: c.slug || slug,
+                  leaving: false,
+                  color: c.color || getVisitorColor(c.visitorId || sid),
+                });
+              }
+            }
+          });
+          globalPeers.clear();
+          nextMap.forEach((v, k) => globalPeers.set(k, v));
+          notifyGlobalPresenceListeners(true);
+        },
+        () => {}
+      );
+    } catch {}
+  }
+}
+
+function stopTelemetryPresenceStream() {
+  if (unsubscribeGlobalRoomsSnap) {
+    unsubscribeGlobalRoomsSnap();
+    unsubscribeGlobalRoomsSnap = null;
+  }
+  globalPeers.clear();
+}
+
+function retainTelemetryPresence(): () => void {
+  telemetryWatcherCount += 1;
+  if (telemetryWatcherCount === 1) startTelemetryPresenceStream();
+  return () => {
+    telemetryWatcherCount = Math.max(0, telemetryWatcherCount - 1);
+    if (telemetryWatcherCount === 0) stopTelemetryPresenceStream();
+  };
+}
+
+export function setFollowedSessionId(sessionId: string | null) {
+  if (followedSessionId === sessionId) return;
+  followedSessionId = sessionId;
+  followListeners.forEach((cb) => {
+    try {
+      cb(followedSessionId);
+    } catch {}
+  });
+}
+
+export function useFollowedSessionId(): [string | null, (sessionId: string | null) => void] {
+  const [sid, setSid] = useState<string | null>(followedSessionId);
+  useEffect(() => {
+    followListeners.add(setSid);
+    setSid(followedSessionId);
+    return () => {
+      followListeners.delete(setSid);
+    };
+  }, []);
+  return [sid, setFollowedSessionId];
+}
+
+function snapshotAllRemotePeers(): RemoteCursorData[] {
+  const merged = new Map<string, RemoteCursorData>();
+  globalPeers.forEach((c, sid) => {
+    if (c.active && !c.leaving) merged.set(sid, c);
+  });
+  remoteCursors.forEach((c, sid) => {
+    if (c.active && !c.leaving) merged.set(sid, c);
+  });
+  return Array.from(merged.values()).sort((a, b) => b.ts - a.ts);
+}
+
+export function useAllRemotePeers(enabled: boolean): RemoteCursorData[] {
+  const [peers, setPeers] = useState<RemoteCursorData[]>(() =>
+    enabled ? snapshotAllRemotePeers() : []
+  );
+  useEffect(() => {
+    if (!enabled) {
+      setPeers([]);
+      return;
+    }
+    const release = retainTelemetryPresence();
+    const sync = () => setPeers(snapshotAllRemotePeers());
+    globalPresenceListeners.add(sync);
+    rosterListeners.add(sync);
+    sync();
+    return () => {
+      globalPresenceListeners.delete(sync);
+      rosterListeners.delete(sync);
+      release();
+    };
+  }, [enabled]);
+  return peers;
+}
+
+export function usePageOccupancy(enabled: boolean): Record<string, number> {
+  const peers = useAllRemotePeers(enabled);
+  const [occupancy, setOccupancy] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!enabled) {
+      setOccupancy({});
+      return;
+    }
+    const next: Record<string, number> = {};
+    for (const p of peers) {
+      const slug = p.slug || 'overview';
+      next[slug] = (next[slug] || 0) + 1;
+    }
+    setOccupancy(next);
+  }, [enabled, peers]);
+  return occupancy;
+}
