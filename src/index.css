@@ -141,3 +141,64 @@
   }
 }
 
+html.bw-custom-cursor-active,
+html.bw-custom-cursor-active * {
+  cursor: var(--bw-cursor-default, auto) !important;
+}
+
+html.bw-custom-cursor-active :where(
+  p:not(.select-none),
+  h1:not(.select-none),
+  h2:not(.select-none),
+  h3:not(.select-none),
+  h4:not(.select-none),
+  li:not(.select-none),
+  pre:not(.select-none),
+  code:not(.select-none),
+  blockquote:not(.select-none),
+  td:not(.select-none),
+  th:not(.select-none)
+),
+html.bw-custom-cursor-active input[type="text"],
+html.bw-custom-cursor-active input[type="password"],
+html.bw-custom-cursor-active input[type="search"],
+html.bw-custom-cursor-active input[type="email"],
+html.bw-custom-cursor-active input[type="url"],
+html.bw-custom-cursor-active input:not([type]),
+html.bw-custom-cursor-active textarea,
+html.bw-custom-cursor-active [contenteditable="true"] {
+  cursor: var(--bw-cursor-text, text) !important;
+}
+
+html.bw-custom-cursor-active a,
+html.bw-custom-cursor-active a *,
+html.bw-custom-cursor-active button,
+html.bw-custom-cursor-active button *,
+html.bw-custom-cursor-active [role="button"],
+html.bw-custom-cursor-active [role="button"] *,
+html.bw-custom-cursor-active [role="tab"],
+html.bw-custom-cursor-active [role="tab"] *,
+html.bw-custom-cursor-active summary,
+html.bw-custom-cursor-active summary *,
+html.bw-custom-cursor-active select,
+html.bw-custom-cursor-active input[type="range"],
+html.bw-custom-cursor-active input[type="checkbox"],
+html.bw-custom-cursor-active input[type="radio"],
+html.bw-custom-cursor-active .cursor-pointer,
+html.bw-custom-cursor-active .cursor-pointer * {
+  cursor: var(--bw-cursor-pointer, pointer) !important;
+}
+
+html.bw-custom-cursor-active .cursor-grab,
+html.bw-custom-cursor-active .cursor-grab * {
+  cursor: var(--bw-cursor-grab, var(--bw-cursor-default, auto)) !important;
+}
+
+html.bw-custom-cursor-active .cursor-grabbing,
+html.bw-custom-cursor-active .cursor-grabbing *,
+html.bw-custom-cursor-active .active\:cursor-grabbing:active,
+html.bw-custom-cursor-active .active\:cursor-grabbing:active * {
+  cursor: var(--bw-cursor-grabbing, var(--bw-cursor-default, auto)) !important;
+}
+
+

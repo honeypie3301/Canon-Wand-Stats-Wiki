@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db, firebaseConfigDetails, hasConfig } from '../lib/firebase';
+import {
+  CURSOR_PACKS,
+  CursorStyleId,
+  MacOsCursorVariant,
+  normalizeCursorStyle,
+} from '../components/special/MacOsCursorSvg';
 import { detectClientEnvironment } from './deviceInfo';
 import {
   PointerBlockAnchor,
@@ -10,33 +16,10 @@ import {
 } from './domAnchor';
 import { getOrCreateVisitorId } from './telemetry';
 
-export type CursorVariant = 'default' | 'pointer' | 'text' | 'grab' | 'grabbing';
-export type CursorStyleId = 'macos' | 'prismatic' | 'chroma-cur' | 'archival-nib' | 'crisp-pixel';
-
-export const CURSOR_PACK_META: ReadonlyArray<{
-  id: CursorStyleId;
-  name: string;
-  description: string;
-}> = [
-  { id: 'macos', name: 'macOS Pointer', description: 'Crisp black pointer with white rim' },
-  { id: 'prismatic', name: 'Prismatic Halo', description: 'Multi-hue outlined arrow' },
-  { id: 'chroma-cur', name: 'Tri-Tone Minimal', description: 'Sky arrow & copper accents' },
-  { id: 'archival-nib', name: 'Archival Nib', description: 'Gold calligraphy nib' },
-  { id: 'crisp-pixel', name: 'Razor Pixel', description: 'Sharp stepped retro cursor' },
-];
-
-export function normalizeCursorStyle(val: unknown): CursorStyleId {
-  if (
-    val === 'macos' ||
-    val === 'prismatic' ||
-    val === 'chroma-cur' ||
-    val === 'archival-nib' ||
-    val === 'crisp-pixel'
-  ) {
-    return val;
-  }
-  return 'macos';
-}
+export type CursorVariant = MacOsCursorVariant;
+export type { CursorStyleId };
+export const CURSOR_PACK_META = CURSOR_PACKS;
+export { normalizeCursorStyle };
 
 export interface CursorsGlobalConfig {
   enabled: boolean;
@@ -214,16 +197,31 @@ let localTrailColor: string = (() => {
   return cachedColor;
 })();
 
-let stealthInspection = (() => {
+function readPersistedStealth(): boolean {
   try {
-    return (
-      typeof localStorage !== 'undefined' &&
-      localStorage.getItem(LOCAL_STEALTH_STORAGE_KEY) === 'true'
-    );
-  } catch {
-    return false;
-  }
-})();
+    if (typeof localStorage !== 'undefined') {
+      const val = localStorage.getItem(LOCAL_STEALTH_STORAGE_KEY);
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+    }
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const val = sessionStorage.getItem(LOCAL_STEALTH_STORAGE_KEY);
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+    }
+  } catch {}
+  try {
+    if (typeof document !== 'undefined' && document.cookie) {
+      const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${LOCAL_STEALTH_STORAGE_KEY}=(true|false)`));
+      if (m) return m[1] === 'true';
+    }
+  } catch {}
+  return false;
+}
+
+let stealthInspection = readPersistedStealth();
 
 let activeSlug = 'overview';
 const remoteCursors = new Map<string, RemoteCursorData>();
@@ -961,8 +959,15 @@ export function useLocalTrailColor(): [string, (color: string) => void] {
 
 export function setStealthInspection(stealth: boolean) {
   stealthInspection = stealth;
+  const serialized = stealth ? 'true' : 'false';
   try {
-    localStorage.setItem(LOCAL_STEALTH_STORAGE_KEY, stealth ? 'true' : 'false');
+    localStorage.setItem(LOCAL_STEALTH_STORAGE_KEY, serialized);
+  } catch {}
+  try {
+    sessionStorage.setItem(LOCAL_STEALTH_STORAGE_KEY, serialized);
+  } catch {}
+  try {
+    document.cookie = `${LOCAL_STEALTH_STORAGE_KEY}=${serialized}; path=/; max-age=31536000; SameSite=Lax`;
   } catch {}
   if (stealth) {
     flushLeaveBeacon(activeSlug);
@@ -986,8 +991,16 @@ export function useStealthInspection(): [boolean, (stealth: boolean) => void] {
   const [stealth, setStealth] = useState<boolean>(stealthInspection);
   useEffect(() => {
     stealthListeners.add(setStealth);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOCAL_STEALTH_STORAGE_KEY) {
+        stealthInspection = e.newValue === 'true';
+        setStealth(stealthInspection);
+      }
+    };
+    window.addEventListener('storage', onStorage);
     return () => {
       stealthListeners.delete(setStealth);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
   return [stealth, setStealth];

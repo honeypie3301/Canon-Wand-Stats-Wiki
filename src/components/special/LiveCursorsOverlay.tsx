@@ -18,7 +18,6 @@ import {
   useLocalCursorStyle,
   useLocalTrailColor,
   useRemoteCursors,
-  useStealthInspection,
 } from '../../utils/cursorSync';
 import {
   PointerBlockAnchor,
@@ -30,7 +29,10 @@ import {
   resolveAnchorToScreen,
   resolveSelectionAnchorToRects,
 } from '../../utils/domAnchor';
-import { CursorGlyph, getCursorHotspot } from './CursorGlyph';
+import MacOsCursorSvg, {
+  buildMacOsCursorCssValue,
+  getCursorDimensions,
+} from './MacOsCursorSvg';
 
 interface LiveCursorsOverlayProps {
   activeSlug: string;
@@ -68,7 +70,9 @@ const TRAIL_TTL_MS = 1600;
 
 function detectCursorVariant(el: HTMLElement | null): CursorVariant {
   if (!el) return 'default';
-  if (el.closest('button, a, [role="button"], select, summary')) return 'pointer';
+  if (el.closest('.cursor-grabbing')) return 'grabbing';
+  if (el.closest('.cursor-grab')) return 'grab';
+  if (el.closest('button, a, [role="button"], [role="tab"], select, summary, .cursor-pointer')) return 'pointer';
   if (el.closest('input, textarea, p, h1, h2, h3, li, td, th')) return 'text';
   return 'default';
 }
@@ -82,7 +86,6 @@ export default function LiveCursorsOverlay({
   const [localHide] = useLocalCursorHide();
   const [localCursorStyle] = useLocalCursorStyle();
   const [localTrailColor] = useLocalTrailColor();
-  const [stealthMode, setStealthMode] = useStealthInspection();
   const cursors = useRemoteCursors();
   const allPeers = useAllRemotePeers(isTelemetryUnlocked);
   const [followedId, setFollowedId] = useFollowedSessionId();
@@ -140,6 +143,8 @@ export default function LiveCursorsOverlay({
       ? config.cursorSize
       : 16.5;
 
+  const shouldOverrideLocalCursor = config.enabled && !localHide && isDesktopPointerCapable();
+
   const layoutCacheRef = useRef({
     mainCenter: typeof window !== 'undefined' ? window.innerWidth / 2 : 512,
     mainWidth: typeof window !== 'undefined' ? window.innerWidth : 1024,
@@ -147,6 +152,34 @@ export default function LiveCursorsOverlay({
     vh: typeof window !== 'undefined' ? window.innerHeight : 768,
     scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
   });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (shouldOverrideLocalCursor) {
+      root.style.setProperty('--bw-cursor-default', buildMacOsCursorCssValue(cursorSize, 'default', effectiveCursorStyle));
+      root.style.setProperty('--bw-cursor-pointer', buildMacOsCursorCssValue(cursorSize, 'pointer', effectiveCursorStyle));
+      root.style.setProperty('--bw-cursor-text', buildMacOsCursorCssValue(cursorSize, 'text', effectiveCursorStyle));
+      root.style.setProperty('--bw-cursor-grab', buildMacOsCursorCssValue(cursorSize, 'grab', effectiveCursorStyle));
+      root.style.setProperty('--bw-cursor-grabbing', buildMacOsCursorCssValue(cursorSize, 'grabbing', effectiveCursorStyle));
+      root.classList.add('bw-custom-cursor-active');
+    } else {
+      root.classList.remove('bw-custom-cursor-active');
+      root.style.removeProperty('--bw-cursor-default');
+      root.style.removeProperty('--bw-cursor-pointer');
+      root.style.removeProperty('--bw-cursor-text');
+      root.style.removeProperty('--bw-cursor-grab');
+      root.style.removeProperty('--bw-cursor-grabbing');
+    }
+    return () => {
+      root.classList.remove('bw-custom-cursor-active');
+      root.style.removeProperty('--bw-cursor-default');
+      root.style.removeProperty('--bw-cursor-pointer');
+      root.style.removeProperty('--bw-cursor-text');
+      root.style.removeProperty('--bw-cursor-grab');
+      root.style.removeProperty('--bw-cursor-grabbing');
+    };
+  }, [shouldOverrideLocalCursor, cursorSize, effectiveCursorStyle]);
 
   useEffect(() => {
     return initCursorSync(activeSlug);
@@ -166,9 +199,8 @@ export default function LiveCursorsOverlay({
     if (!isTelemetryUnlocked) {
       setHoveredId(null);
       if (followedId) setFollowedId(null);
-      if (stealthMode) setStealthMode(false);
     }
-  }, [isTelemetryUnlocked, followedId, setFollowedId, stealthMode, setStealthMode]);
+  }, [isTelemetryUnlocked, followedId, setFollowedId]);
 
   useEffect(() => {
     if (!isTelemetryUnlocked || !followedPeer) {
@@ -491,13 +523,7 @@ export default function LiveCursorsOverlay({
           if (track) track.wasDrawing = false;
         }
 
-        const peerStyle =
-          config.globalCursorStyleEnabled && config.globalCursorStyle
-            ? config.globalCursorStyle
-            : normalizeCursorStyle(c.cursorStyle);
-        void peerStyle;
-        const hotspot = getCursorHotspot(cursorSize, c.variant);
-        el.style.transform = `translate3d(${state.x - hotspot.x}px, ${state.y - hotspot.y}px, 0)`;
+        el.style.transform = `translate3d(${state.x}px, ${state.y}px, 0)`;
         el.style.opacity = !state.visible ? '0' : c.leaving ? '0' : '1';
       });
 
@@ -509,7 +535,7 @@ export default function LiveCursorsOverlay({
         remoteRafRef.current = requestAnimationFrame(stepRemoteInterpolation);
       }
     },
-    [computeRemoteTarget, config.globalCursorStyle, config.globalCursorStyleEnabled, cursorSize, startTrailLoop]
+    [computeRemoteTarget, startTrailLoop]
   );
 
   const scheduleRemoteFrame = useCallback(() => {
@@ -819,6 +845,7 @@ export default function LiveCursorsOverlay({
             config.globalCursorStyleEnabled && config.globalCursorStyle
               ? config.globalCursorStyle
               : normalizeCursorStyle(c.cursorStyle || effectiveCursorStyle);
+          const { tipOffsetX, tipOffsetY } = getCursorDimensions(cursorSize, c.variant, peerStyle);
           const pulseSeq = pulseMap[c.sessionId];
           const isHovered = isTelemetryUnlocked && hoveredId === c.sessionId;
           return (
@@ -828,38 +855,52 @@ export default function LiveCursorsOverlay({
                 if (el) cursorRefs.current.set(c.sessionId, el);
                 else cursorRefs.current.delete(c.sessionId);
               }}
-              onMouseEnter={() => isTelemetryUnlocked && setHoveredId(c.sessionId)}
-              onMouseLeave={() => hoveredId === c.sessionId && setHoveredId(null)}
-              className="fixed top-0 left-0 will-change-transform"
+              className="pointer-events-none fixed top-0 left-0 will-change-transform"
               style={{
                 opacity: 0,
+                backfaceVisibility: 'hidden',
                 transition: 'opacity 300ms ease',
-                pointerEvents: isTelemetryUnlocked ? 'auto' : 'none',
               }}
             >
               {config.showClickRipples && pulseSeq !== undefined && (
                 <span
                   key={pulseSeq}
-                  className="pointer-events-none absolute -top-1 -left-1 h-7 w-7 rounded-full border-2 opacity-0"
+                  className="pointer-events-none absolute -top-3 -left-3 h-6 w-6 rounded-full opacity-0"
                   style={{
-                    borderColor: c.color,
-                    animation: 'cursor-ripple 450ms cubic-bezier(0, 0, 0.2, 1) 1',
+                    border: `1.5px solid ${c.color}`,
+                    animation: 'cursor-ripple 320ms cubic-bezier(0, 0, 0.2, 1) 1',
                   }}
                 />
               )}
 
-              <CursorGlyph
-                styleId={peerStyle}
-                variant={c.variant}
-                size={cursorSize}
-                color={c.color}
-              />
-
-              {isHovered && (
-                <div className="pointer-events-none mt-1 ml-3 rounded border border-line bg-surface px-2 py-1 text-[11px] font-mono-tabular whitespace-nowrap text-ink shadow-md">
-                  {c.visitorId} · {c.os} · {c.browser}
+              <div
+                style={{ transform: `translate(${tipOffsetX}px, ${tipOffsetY}px)` }}
+                className={
+                  isTelemetryUnlocked
+                    ? 'pointer-events-auto relative inline-block'
+                    : 'pointer-events-none relative inline-block'
+                }
+                onMouseEnter={() => isTelemetryUnlocked && setHoveredId(c.sessionId)}
+                onMouseLeave={() => hoveredId === c.sessionId && setHoveredId(null)}
+              >
+                <div
+                  className={`transition-[opacity,transform] duration-300 ease-out ${
+                    c.leaving
+                      ? 'opacity-0 scale-75'
+                      : c.clicking
+                        ? 'opacity-100 scale-90'
+                        : 'opacity-100 scale-100'
+                  }`}
+                >
+                  <MacOsCursorSvg size={cursorSize} variant={c.variant} style={peerStyle} />
                 </div>
-              )}
+
+                {isHovered && (
+                  <div className="pointer-events-none mt-1 ml-3 rounded border border-line bg-surface px-2 py-1 text-[11px] font-mono-tabular whitespace-nowrap text-ink shadow-md">
+                    {c.visitorId} · {c.os} · {c.browser}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
