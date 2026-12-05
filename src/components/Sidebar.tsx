@@ -84,7 +84,9 @@ export function Sidebar({
 
       <div className="border-t border-line-soft pt-4 text-xs text-ink-subtle">
         <p className="font-medium text-ink-muted">{MOD_INFO.name}</p>
-        <p className="mt-1">{MOD_INFO.game} Mod</p>
+        <p className="mt-1">
+          {MOD_INFO.game} Mod · v{MOD_INFO.version}
+        </p>
       </div>
     </div>
   );

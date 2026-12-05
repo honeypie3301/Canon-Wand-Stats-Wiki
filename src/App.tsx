@@ -31,6 +31,7 @@ import {
 
 const StatsModal = lazy(() => import('./components/special/StatsModal'));
 import {
+  CANON_WAND_BUILDS,
   COMBOS,
   CORES,
   CategoryId,
@@ -296,6 +297,17 @@ function WikiShell() {
         title: combo.character,
         meta: `${combo.label}${bonuses ? ` · ${bonuses}` : ''}`,
         summary: combo.note || `Iconic pairing synergy for ${combo.label}.`,
+      });
+    }
+
+    for (const canon of CANON_WAND_BUILDS) {
+      items.push({
+        id: `canon-${canon.id}`,
+        categoryId: 'combos',
+        categoryLabel: 'Iconic Pairings',
+        title: canon.character,
+        meta: `${canon.lengthDisplay} ${canon.woodDisplay} · ${canon.coreDisplay} · ${canon.flexDisplay}`,
+        summary: canon.note,
       });
     }
 

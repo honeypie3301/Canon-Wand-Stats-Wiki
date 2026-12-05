@@ -1,6 +1,7 @@
 import { RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  CALCULATOR_PRESETS,
   CORES,
   FLEXIBILITY_OPTIONS,
   LENGTH_OPTIONS,
@@ -83,6 +84,44 @@ export function WandCalculator() {
   const selectedWood = WOODS.find((w) => w.key === woodKey)!;
   const selectedCore = CORES.find((c) => c.key === coreKey)!;
 
+  const presetOptions = useMemo<CustomSelectOption<string>[]>(
+    () => [
+      {
+        value: 'custom',
+        label: 'Custom Build',
+        desc: 'Adjust wood, core, length, and flexibility manually',
+      },
+      ...CALCULATOR_PRESETS.map((p) => ({
+        value: p.id,
+        label: p.label,
+        desc: p.desc,
+      })),
+    ],
+    []
+  );
+
+  const activePresetId = useMemo(() => {
+    const matched = CALCULATOR_PRESETS.find(
+      (p) =>
+        p.woodKey === woodKey &&
+        p.coreKey === coreKey &&
+        p.lengthInches === lengthInches &&
+        p.flexibility === flexibility &&
+        p.useTrueElder === useTrueElder
+    );
+    return matched ? matched.id : 'custom';
+  }, [woodKey, coreKey, lengthInches, flexibility, useTrueElder]);
+
+  const handleSelectPreset = (presetId: string) => {
+    const preset = CALCULATOR_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setWoodKey(preset.woodKey);
+    setCoreKey(preset.coreKey);
+    setLengthInches(preset.lengthInches);
+    setFlexibility(preset.flexibility);
+    setUseTrueElder(preset.useTrueElder);
+  };
+
   const handleReset = () => {
     setWoodKey('holly');
     setCoreKey('phoenix');
@@ -123,6 +162,13 @@ export function WandCalculator() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-6 xl:col-span-7">
+          <CustomSelect
+            label="Iconic Wand Preset"
+            value={activePresetId}
+            onChange={handleSelectPreset}
+            options={presetOptions}
+          />
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <CustomSelect
               label="Wand Wood"
@@ -227,50 +273,83 @@ export function WandCalculator() {
             </ul>
           </div>
 
-          {!result.isTrueElderOverride &&
-            (selectedWood.specialties.length > 0 ||
-              (result.matchedCombo && result.matchedCombo.retainedBonuses.length > 0) ||
-              selectedCore.ancientGain > 0 ||
-              selectedCore.defense > 0 ||
-              selectedCore.protego > 0) && (
-              <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
-                <p className="font-semibold text-ink-muted">
-                  Specialty Flavor Stats (Table Entries)
-                </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink-muted">
-                  {selectedCore.ancientDmg > 0 && (
-                    <span className="font-mono-tabular">
-                      Ancient Magic Dmg {formatPct(selectedCore.ancientDmg)}
-                    </span>
-                  )}
-                  {selectedCore.ancientGain > 0 && (
-                    <span className="font-mono-tabular">
-                      Ancient Magic Gain {formatPct(selectedCore.ancientGain)}
-                    </span>
-                  )}
-                  {selectedCore.defense !== 0 && (
-                    <span className="font-mono-tabular">
-                      Defense {formatPct(selectedCore.defense)}
-                    </span>
-                  )}
-                  {selectedCore.protego !== 0 && (
-                    <span className="font-mono-tabular">
-                      Protego {formatPct(selectedCore.protego)}
-                    </span>
-                  )}
-                  {selectedWood.specialties.map((s) => (
-                    <span key={s.key} className="font-mono-tabular">
-                      {s.label} {formatPct(s.value)}
-                    </span>
-                  ))}
-                  {result.matchedCombo?.retainedBonuses.map((b) => (
-                    <span key={b.label} className="font-mono-tabular text-accent">
-                      {b.label} {formatPct(b.value)}
-                    </span>
-                  ))}
-                </div>
+          {(result.perfectCounterBonus > 0 ||
+            result.ebonyAffinityBonus > 0 ||
+            result.firAffinityBonus > 0) && (
+            <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
+              <p className="font-semibold text-accent">Active Combat Specialties</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink">
+                {result.perfectCounterBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Perfect Protego Stupefy {formatPct(result.perfectCounterBonus)}
+                  </span>
+                )}
+                {result.ebonyAffinityBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Confringo &amp; Diffindo {formatPct(result.ebonyAffinityBonus)} Damage
+                  </span>
+                )}
+                {result.firAffinityBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Transformation {formatPct(result.firAffinityBonus)} Duration
+                  </span>
+                )}
               </div>
-            )}
+            </div>
+          )}
+
+          {(result.isTrueElderOverride ||
+            selectedWood.specialties.some((s) => !s.active) ||
+            Boolean(result.matchedCombo?.retainedBonuses.some((b) => !b.active)) ||
+            selectedCore.ancientDmg > 0 ||
+            selectedCore.ancientGain > 0 ||
+            selectedCore.defense !== 0) && (
+            <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
+              <p className="font-semibold text-ink-muted">
+                Table-Only Stats (Upcoming)
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink-muted">
+                {result.isTrueElderOverride ? (
+                  <>
+                    <span className="font-mono-tabular">Ancient Magic Dmg +40%</span>
+                    <span className="font-mono-tabular">Ancient Magic Gain +40%</span>
+                  </>
+                ) : (
+                  <>
+                    {selectedCore.ancientDmg > 0 && (
+                      <span className="font-mono-tabular">
+                        Ancient Magic Dmg {formatPct(selectedCore.ancientDmg)}
+                      </span>
+                    )}
+                    {selectedCore.ancientGain > 0 && (
+                      <span className="font-mono-tabular">
+                        Ancient Magic Gain {formatPct(selectedCore.ancientGain)}
+                      </span>
+                    )}
+                    {selectedCore.defense !== 0 && (
+                      <span className="font-mono-tabular">
+                        Defense {formatPct(selectedCore.defense)}
+                      </span>
+                    )}
+                    {selectedWood.specialties
+                      .filter((s) => !s.active)
+                      .map((s) => (
+                        <span key={s.key} className="font-mono-tabular">
+                          {s.label} {formatPct(s.value)}
+                        </span>
+                      ))}
+                    {result.matchedCombo?.retainedBonuses
+                      .filter((b) => !b.active)
+                      .map((b) => (
+                        <span key={b.label} className="font-mono-tabular text-accent">
+                          {b.label} {formatPct(b.value)}
+                        </span>
+                      ))}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </section>

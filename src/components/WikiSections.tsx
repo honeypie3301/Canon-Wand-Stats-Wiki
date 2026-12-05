@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  CANON_WAND_BUILDS,
   COMBOS,
   CORES,
   CategoryId,
@@ -10,6 +11,7 @@ import {
   PLAYER_FAQS,
   TRUE_ELDER_WAND,
   WOODS,
+  computeWandStats,
   formatPct,
 } from '../data/wandData';
 
@@ -22,7 +24,7 @@ export function OverviewSection({ onNavigate }: OverviewSectionProps) {
     <section aria-labelledby="overview-heading" className="space-y-10">
       <div className="space-y-4 border-b border-line-soft pb-8">
         <p className="text-xs font-medium tracking-wider text-accent">
-          {MOD_INFO.game} Mod
+          {MOD_INFO.game} Mod <span aria-hidden="true">·</span> v{MOD_INFO.version}
         </p>
         <h1
           id="overview-heading"
@@ -34,7 +36,8 @@ export function OverviewSection({ onNavigate }: OverviewSectionProps) {
         <p className="max-w-2xl text-base leading-relaxed text-ink-muted">
           Every wand crafted at Ollivanders carries distinct wizarding traits. Canon Wand Stats
           reads your equipped wood, core, length, and flexibility directly from your save and
-          translates them into real combat power and spell cooldown speed.
+          translates them into live combat power, cooldown speed, counter-attacks, and spell
+          affinities.
         </p>
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -83,17 +86,28 @@ export function OverviewSection({ onNavigate }: OverviewSectionProps) {
           What Changes in Combat Today
         </h2>
         <p className="text-sm leading-relaxed text-ink-muted">
-          Two core stats directly modify live gameplay as soon as you enter combat:
+          Four active combat systems apply automatically as soon as your wand is equipped:
         </p>
         <ul className="space-y-2 text-sm text-ink-muted">
           <li>
             <strong className="font-semibold text-ink">Spell Damage:</strong> Combined from your
-            core, wood, length, flexibility, and eligible iconic pairings (such as Lord Voldemort
-            or the True Elder Wand).
+            core, wood, length, flexibility, and active pairings (such as Lord Voldemort,
+            Standard Elder + Dragon, or the True Elder Wand).
           </li>
           <li>
-            <strong className="font-semibold text-ink">Spell Cooldown Speed:</strong> Faster or
-            slower cooldown recharge scaled cleanly alongside your talents and gear.
+            <strong className="font-semibold text-ink">Spell Cooldown Speed:</strong> Shared
+            cooldown duration scaled cleanly alongside your talents and gear.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">Perfect Protego Stupefy Counters:</strong>{' '}
+            Perfect deflections arm a 4-second boost to Stupefy counter-attack damage and stun
+            duration (Phoenix Feather, Ash, Blackthorn, Holly, Rowan, Harry Potter, and True Elder
+            Wand).
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">Spell Affinities:</strong> Ebony boosts
+            Confringo and Diffindo damage (+8%), while Fir extends Transformation duration on NPCs
+            (+10%).
           </li>
         </ul>
       </div>
@@ -147,6 +161,16 @@ export function CoresSection() {
                 </dd>
               </div>
               <div className="flex items-center justify-between">
+                <dt className="text-ink-subtle">Protego Counter</dt>
+                <dd
+                  className={`font-mono-tabular ${
+                    core.protego > 0 ? 'font-semibold text-accent' : 'text-ink-muted'
+                  }`}
+                >
+                  {core.protego > 0 ? `${formatPct(core.protego)} (Active)` : '0%'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between">
                 <dt className="text-ink-subtle">Ancient Magic Dmg (Table)</dt>
                 <dd className="font-mono-tabular text-ink-muted">{formatPct(core.ancientDmg)}</dd>
               </div>
@@ -155,10 +179,8 @@ export function CoresSection() {
                 <dd className="font-mono-tabular text-ink-muted">{formatPct(core.ancientGain)}</dd>
               </div>
               <div className="flex items-center justify-between">
-                <dt className="text-ink-subtle">Defense / Protego (Table)</dt>
-                <dd className="font-mono-tabular text-ink-muted">
-                  {formatPct(core.defense)} / {formatPct(core.protego)}
-                </dd>
+                <dt className="text-ink-subtle">Defense (Table)</dt>
+                <dd className="font-mono-tabular text-ink-muted">{formatPct(core.defense)}</dd>
               </div>
             </dl>
           </article>
@@ -168,7 +190,7 @@ export function CoresSection() {
   );
 }
 
-type WoodFilter = 'all' | 'specialty' | 'high';
+type WoodFilter = 'all' | 'active' | 'specialty' | 'high';
 type WoodSort = 'alpha' | 'dmg';
 
 export function WoodsSection() {
@@ -177,6 +199,7 @@ export function WoodsSection() {
 
   const visibleWoods = useMemo(() => {
     const filtered = WOODS.filter((w) => {
+      if (filter === 'active') return w.specialties.some((s) => s.active);
       if (filter === 'specialty') return w.specialties.length > 0;
       if (filter === 'high') return w.spellDmg >= 0.08;
       return true;
@@ -202,8 +225,9 @@ export function WoodsSection() {
           Wand Woods
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
-          Every supported Ollivanders wand wood adds a base Spell Damage bonus. Certain woods also
-          carry specialty flavor traits.
+          Every supported Ollivanders wand wood adds a base Spell Damage bonus. Six woods grant
+          active combat effects (Ebony, Fir, Holly, Ash, Blackthorn, Rowan), while others carry
+          table flavor traits.
         </p>
       </div>
 
@@ -216,7 +240,8 @@ export function WoodsSection() {
           {(
             [
               { id: 'all', label: 'All Woods (38)' },
-              { id: 'specialty', label: 'Has Specialty Trait' },
+              { id: 'active', label: 'Active Effects (6)' },
+              { id: 'specialty', label: 'All Specialties' },
               { id: 'high', label: 'High Damage (+8%+)' },
             ] as const
           ).map((tab) => (
@@ -271,7 +296,7 @@ export function WoodsSection() {
             <tr className="border-b border-line-soft text-xs text-ink-subtle">
               <th className="px-5 py-3.5 font-semibold">Wood</th>
               <th className="px-5 py-3.5 text-right font-semibold">Spell Damage</th>
-              <th className="px-5 py-3.5 font-semibold">Specialty Trait (Table)</th>
+              <th className="px-5 py-3.5 font-semibold">Specialty Traits</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line-soft">
@@ -288,7 +313,10 @@ export function WoodsSection() {
                   {wood.specialties.length > 0 ? (
                     <span>
                       {wood.specialties
-                        .map((s) => `${s.label} ${formatPct(s.value)}`)
+                        .map(
+                          (s) =>
+                            `${s.label} ${formatPct(s.value)} (${s.active ? 'Active' : 'Table'})`
+                        )
                         .join(' · ')}
                     </span>
                   ) : (
@@ -351,6 +379,12 @@ export function CombosSection() {
             </p>
           </div>
           <div>
+            <p className="text-xs text-ink-subtle">Protego Counter</p>
+            <p className="font-mono-tabular mt-0.5 text-base font-bold text-accent-text">
+              {formatPct(TRUE_ELDER_WAND.protego)}
+            </p>
+          </div>
+          <div>
             <p className="text-xs text-ink-subtle">Ancient Dmg (Table)</p>
             <p className="font-mono-tabular mt-0.5 text-base font-semibold text-ink">
               {formatPct(TRUE_ELDER_WAND.ancientDmg)}
@@ -360,12 +394,6 @@ export function CombosSection() {
             <p className="text-xs text-ink-subtle">Ancient Gain (Table)</p>
             <p className="font-mono-tabular mt-0.5 text-base font-semibold text-ink">
               {formatPct(TRUE_ELDER_WAND.ancientGain)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-ink-subtle">Protego (Table)</p>
-            <p className="font-mono-tabular mt-0.5 text-base font-semibold text-ink">
-              {formatPct(TRUE_ELDER_WAND.protego)}
             </p>
           </div>
         </div>
@@ -401,9 +429,18 @@ export function CombosSection() {
                 </div>
               )}
               {combo.retainedBonuses.map((b) => (
-                <div key={b.label} className="flex items-center justify-between text-ink-muted">
-                  <span>{b.label} (Table)</span>
-                  <span className="font-mono-tabular font-medium text-ink">
+                <div
+                  key={b.label}
+                  className={`flex items-center justify-between ${
+                    b.active ? 'text-ink' : 'text-ink-muted'
+                  }`}
+                >
+                  <span>{b.active ? b.label : `${b.label} (Table)`}</span>
+                  <span
+                    className={`font-mono-tabular font-medium ${
+                      b.active ? 'font-semibold text-accent' : 'text-ink'
+                    }`}
+                  >
                     {formatPct(b.value)}
                   </span>
                 </div>
@@ -411,6 +448,97 @@ export function CombosSection() {
             </div>
           </article>
         ))}
+      </div>
+
+      <div className="space-y-4 pt-4">
+        <div className="space-y-1.5 border-b border-line-soft pb-4">
+          <h2 className="font-display text-xl font-semibold text-ink">
+            Other Canon Character Wands
+          </h2>
+          <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
+            Famous wizarding world wands that do not have a separate mod pairing entry. Buildable
+            combinations use their standard wood, core, length, and flexibility stats.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {CANON_WAND_BUILDS.map((entry) => {
+            const stats = entry.calcBuild
+              ? computeWandStats(
+                  entry.calcBuild.woodKey,
+                  entry.calcBuild.coreKey,
+                  entry.calcBuild.lengthInches,
+                  entry.calcBuild.flexibility,
+                  true
+                )
+              : null;
+
+            return (
+              <article
+                key={entry.id}
+                className="flex flex-col justify-between space-y-4 rounded-xl border border-line bg-surface p-5"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-accent">
+                      {entry.woodDisplay} · {entry.coreDisplay}
+                    </p>
+                    <span className="font-mono-tabular text-[11px] text-ink-subtle">
+                      {entry.lengthDisplay} · {entry.flexDisplay}
+                    </span>
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-ink">{entry.character}</h3>
+                  <p className="text-xs leading-relaxed text-ink-muted">{entry.note}</p>
+                </div>
+
+                <div className="space-y-1.5 border-t border-line-soft pt-3 text-xs">
+                  {stats ? (
+                    <>
+                      <div className="flex items-center justify-between text-ink">
+                        <span>Combat Spell Damage / Cooldown</span>
+                        <span className="font-mono-tabular font-semibold text-accent">
+                          {stats.spellDmgMult.toFixed(2)}x · {Math.round(stats.cooldownMult * 100)}%
+                          CD
+                        </span>
+                      </div>
+                      {stats.perfectCounterBonus > 0 && (
+                        <div className="flex items-center justify-between text-ink">
+                          <span>Perfect Protego Stupefy Counter</span>
+                          <span className="font-mono-tabular font-semibold text-accent">
+                            {formatPct(stats.perfectCounterBonus)}
+                          </span>
+                        </div>
+                      )}
+                      {stats.firAffinityBonus > 0 && (
+                        <div className="flex items-center justify-between text-ink">
+                          <span>Transformation Duration</span>
+                          <span className="font-mono-tabular font-semibold text-accent">
+                            {formatPct(stats.firAffinityBonus)}
+                          </span>
+                        </div>
+                      )}
+                      {stats.ebonyAffinityBonus > 0 && (
+                        <div className="flex items-center justify-between text-ink">
+                          <span>Confringo &amp; Diffindo Damage</span>
+                          <span className="font-mono-tabular font-semibold text-accent">
+                            {formatPct(stats.ebonyAffinityBonus)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between text-ink-muted">
+                      <span>Ollivanders Status</span>
+                      <span className="font-mono-tabular text-ink-subtle">
+                        {entry.availability}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
@@ -499,8 +627,8 @@ export function FaqSection() {
           Settings &amp; FAQ
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
-          Quick answers to common questions and the two optional player toggles included at the top
-          of the mod file.
+          Quick answers to common questions and the three optional player toggles included at the
+          top of the mod file.
         </p>
       </div>
 

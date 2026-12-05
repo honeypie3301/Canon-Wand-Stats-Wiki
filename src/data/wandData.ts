@@ -31,6 +31,7 @@ export interface WoodSpecialty {
   key: string;
   label: string;
   value: number;
+  active?: boolean;
 }
 
 export interface WoodEntry {
@@ -51,8 +52,37 @@ export interface ComboEntry {
   label: string;
   spellDmg: number;
   ancientDmg: number;
-  retainedBonuses: { label: string; value: number }[];
+  stupefy?: number;
+  retainedBonuses: { label: string; value: number; active?: boolean }[];
   note?: string;
+}
+
+export interface CanonWandBuild {
+  id: string;
+  character: string;
+  woodDisplay: string;
+  coreDisplay: string;
+  lengthDisplay: string;
+  flexDisplay: string;
+  availability: 'Full Ollivanders Match' | 'Partial Match' | 'Outside Ollivanders';
+  note: string;
+  calcBuild?: {
+    woodKey: string;
+    coreKey: 'dragon' | 'phoenix' | 'unicorn';
+    lengthInches: number;
+    flexibility: string;
+  };
+}
+
+export interface CalculatorPreset {
+  id: string;
+  label: string;
+  desc: string;
+  woodKey: string;
+  coreKey: 'dragon' | 'phoenix' | 'unicorn';
+  lengthInches: number;
+  flexibility: string;
+  useTrueElder: boolean;
 }
 
 export interface FaqEntry {
@@ -69,7 +99,7 @@ export interface ModSettingEntry {
 
 export const MOD_INFO = {
   name: 'Canon Wand Stats',
-  version: '1.0.5',
+  version: '1.3.0',
   game: 'Hogwarts Legacy',
 };
 
@@ -161,7 +191,7 @@ export const WOODS: WoodEntry[] = [
     key: 'ash',
     name: 'Ash',
     spellDmg: 0.05,
-    specialties: [{ key: 'stupefy', label: 'Stupefy', value: 0.1 }],
+    specialties: [{ key: 'stupefy', label: 'Stupefy Counter', value: 0.1, active: true }],
   },
   { key: 'aspen', name: 'Aspen', spellDmg: 0.09, specialties: [] },
   { key: 'beech', name: 'Beech', spellDmg: 0.04, specialties: [] },
@@ -169,7 +199,7 @@ export const WOODS: WoodEntry[] = [
     key: 'blackthorn',
     name: 'Blackthorn',
     spellDmg: 0.1,
-    specialties: [{ key: 'protegoCounter', label: 'Protego Counter', value: 0.1 }],
+    specialties: [{ key: 'protegoCounter', label: 'Protego Counter', value: 0.1, active: true }],
   },
   { key: 'blackwalnut', name: 'Black Walnut', spellDmg: 0.07, specialties: [] },
   { key: 'cedar', name: 'Cedar', spellDmg: 0.05, specialties: [] },
@@ -186,7 +216,9 @@ export const WOODS: WoodEntry[] = [
     key: 'ebony',
     name: 'Ebony',
     spellDmg: 0.1,
-    specialties: [{ key: 'redSpell', label: 'Damage Spells', value: 0.1 }],
+    specialties: [
+      { key: 'affinityDamage', label: 'Confringo & Diffindo Damage', value: 0.08, active: true },
+    ],
   },
   {
     key: 'elder',
@@ -206,7 +238,14 @@ export const WOODS: WoodEntry[] = [
       { key: 'basicCast', label: 'Basic Cast', value: 0.08 },
     ],
   },
-  { key: 'fir', name: 'Fir', spellDmg: 0.05, specialties: [] },
+  {
+    key: 'fir',
+    name: 'Fir',
+    spellDmg: 0.05,
+    specialties: [
+      { key: 'affinityDuration', label: 'Transformation Duration', value: 0.1, active: true },
+    ],
+  },
   {
     key: 'hawthorn',
     name: 'Hawthorn',
@@ -228,8 +267,8 @@ export const WOODS: WoodEntry[] = [
     spellDmg: 0.05,
     protego: 0.15,
     specialties: [
-      { key: 'protego', label: 'Protego Strength', value: 0.15 },
-      { key: 'stupefy', label: 'Stupefy', value: 0.1 },
+      { key: 'protego', label: 'Protego Counter', value: 0.15, active: true },
+      { key: 'stupefy', label: 'Stupefy Counter', value: 0.1, active: true },
     ],
   },
   { key: 'hornbeam', name: 'Hornbeam', spellDmg: 0.06, specialties: [] },
@@ -246,7 +285,12 @@ export const WOODS: WoodEntry[] = [
     spellDmg: 0.08,
     specialties: [{ key: 'dodgeCounter', label: 'Dodge Counter', value: 0.12 }],
   },
-  { key: 'rowan', name: 'Rowan', spellDmg: 0.05, specialties: [] },
+  {
+    key: 'rowan',
+    name: 'Rowan',
+    spellDmg: 0.05,
+    specialties: [{ key: 'protegoCounter', label: 'Protego Counter', value: 0.1, active: true }],
+  },
   { key: 'silverlime', name: 'Silver Lime', spellDmg: 0.04, specialties: [] },
   { key: 'spruce', name: 'Spruce', spellDmg: 0.06, specialties: [] },
   { key: 'sycamore', name: 'Sycamore', spellDmg: 0.06, specialties: [] },
@@ -283,10 +327,12 @@ export const COMBOS: ComboEntry[] = [
     label: 'Holly + Phoenix Feather',
     spellDmg: 0,
     ancientDmg: 0,
+    stupefy: 0.15,
     retainedBonuses: [
-      { label: 'Stupefy', value: 0.15 },
+      { label: 'Stupefy Counter', value: 0.15, active: true },
       { label: 'Ancient Magic Gain', value: 0.15 },
     ],
+    note: 'Adds an active +15% Perfect Protego Stupefy bonus, stacking with Phoenix Feather (+10%) and Holly (+25%) for +50% total counter strength.',
   },
   {
     key: 'yew+phoenix',
@@ -368,6 +414,216 @@ export const TRUE_ELDER_WAND = {
   note: 'Because Hogwarts Legacy does not include Thestral Tail Hair in Ollivanders, equipping Elder Wood + Dragon Heartstring automatically grants True Elder Wand stats by default.',
 };
 
+export const CANON_WAND_BUILDS: CanonWandBuild[] = [
+  {
+    id: 'mcgonagall',
+    character: 'Minerva McGonagall',
+    woodDisplay: 'Fir',
+    coreDisplay: 'Dragon Heartstring',
+    lengthDisplay: '9.5"',
+    flexDisplay: 'Stiff',
+    availability: 'Full Ollivanders Match',
+    note: 'Standard wood, core, and short length build (no extra mod combo entry). Benefits from Fir’s active +10% Transformation duration.',
+    calcBuild: {
+      woodKey: 'fir',
+      coreKey: 'dragon',
+      lengthInches: 9.5,
+      flexibility: 'Stiff',
+    },
+  },
+  {
+    id: 'bellatrix',
+    character: 'Bellatrix Lestrange (1st Wand)',
+    woodDisplay: 'Walnut',
+    coreDisplay: 'Dragon Heartstring',
+    lengthDisplay: '12.75"',
+    flexDisplay: 'Unyielding',
+    availability: 'Full Ollivanders Match',
+    note: 'High-damage standard build combining Walnut (+8%), Dragon Heartstring (+15%), Medium (+3%), and Unyielding (+5%).',
+    calcBuild: {
+      woodKey: 'walnut',
+      coreKey: 'dragon',
+      lengthInches: 12.75,
+      flexibility: 'Unyielding',
+    },
+  },
+  {
+    id: 'cedric',
+    character: 'Cedric Diggory',
+    woodDisplay: 'Ash',
+    coreDisplay: 'Unicorn Hair',
+    lengthDisplay: '12.25"',
+    flexDisplay: 'Springy',
+    availability: 'Full Ollivanders Match',
+    note: 'Fast-cycling defensive build with Ash’s active +10% Perfect Protego Stupefy counter bonus.',
+    calcBuild: {
+      woodKey: 'ash',
+      coreKey: 'unicorn',
+      lengthInches: 12.25,
+      flexibility: 'Springy',
+    },
+  },
+  {
+    id: 'neville',
+    character: 'Neville Longbottom (2nd Wand)',
+    woodDisplay: 'Cherry',
+    coreDisplay: 'Unicorn Hair',
+    lengthDisplay: '13"',
+    flexDisplay: 'Reasonably Pliant',
+    availability: 'Full Ollivanders Match',
+    note: 'Long-length Cherry + Unicorn Hair build balancing +22% Spell Damage with 15% faster cooldowns.',
+    calcBuild: {
+      woodKey: 'cherry',
+      coreKey: 'unicorn',
+      lengthInches: 13,
+      flexibility: 'Reasonably Pliant',
+    },
+  },
+  {
+    id: 'lily-potter',
+    character: 'Lily Potter',
+    woodDisplay: 'Willow',
+    coreDisplay: 'Unknown Core',
+    lengthDisplay: '10.25"',
+    flexDisplay: 'Swishy',
+    availability: 'Partial Match',
+    note: 'Wood, length, and Swishy flexibility exist in Ollivanders (-11% Cooldown, +4% Spell Dmg before core), but her canon core is unknown.',
+  },
+  {
+    id: 'hagrid',
+    character: 'Rubeus Hagrid',
+    woodDisplay: 'Oak (English Oak)',
+    coreDisplay: 'Unknown Core',
+    lengthDisplay: '16"',
+    flexDisplay: 'Rather bendy',
+    availability: 'Outside Ollivanders',
+    note: '16" exceeds Hogwarts Legacy’s 9.5"–14.5" Ollivanders length range and the core is unknown. Closest in-game wood is English Oak at 14.5" Quite Bendy.',
+  },
+  {
+    id: 'james-potter',
+    character: 'James Potter',
+    woodDisplay: 'Mahogany',
+    coreDisplay: 'Unknown Core',
+    lengthDisplay: '11"',
+    flexDisplay: 'Pliable',
+    availability: 'Outside Ollivanders',
+    note: 'Mahogany is not among Hogwarts Legacy’s 38 Ollivanders wand woods, and the canon core is unknown.',
+  },
+];
+
+export const CALCULATOR_PRESETS: CalculatorPreset[] = [
+  {
+    id: 'harry',
+    label: 'Harry Potter',
+    desc: '11" Holly · Phoenix Feather · Supple',
+    woodKey: 'holly',
+    coreKey: 'phoenix',
+    lengthInches: 11,
+    flexibility: 'Supple',
+    useTrueElder: true,
+  },
+  {
+    id: 'voldemort',
+    label: 'Tom Riddle (Voldemort)',
+    desc: '13.5" Yew · Phoenix Feather · Hard',
+    woodKey: 'yew',
+    coreKey: 'phoenix',
+    lengthInches: 13.5,
+    flexibility: 'Hard',
+    useTrueElder: true,
+  },
+  {
+    id: 'hermione',
+    label: 'Hermione Granger',
+    desc: '10.75" Vine · Dragon Heartstring · Supple',
+    woodKey: 'vine',
+    coreKey: 'dragon',
+    lengthInches: 10.75,
+    flexibility: 'Supple',
+    useTrueElder: true,
+  },
+  {
+    id: 'ron',
+    label: 'Ron Weasley (2nd Wand)',
+    desc: '14" Willow · Unicorn Hair · Reasonably Pliant',
+    woodKey: 'willow',
+    coreKey: 'unicorn',
+    lengthInches: 14,
+    flexibility: 'Reasonably Pliant',
+    useTrueElder: true,
+  },
+  {
+    id: 'draco',
+    label: 'Draco Malfoy',
+    desc: '10" Hawthorn · Unicorn Hair · Reasonably Supple',
+    woodKey: 'hawthorn',
+    coreKey: 'unicorn',
+    lengthInches: 10,
+    flexibility: 'Reasonably Supple',
+    useTrueElder: true,
+  },
+  {
+    id: 'lupin',
+    label: 'Remus Lupin',
+    desc: '10.25" Cypress · Unicorn Hair · Pliant',
+    woodKey: 'cypress',
+    coreKey: 'unicorn',
+    lengthInches: 10.25,
+    flexibility: 'Pliant',
+    useTrueElder: true,
+  },
+  {
+    id: 'true-elder',
+    label: 'True Elder Wand',
+    desc: '14.5" Elder · Dragon Heartstring (Hallow Mode)',
+    woodKey: 'elder',
+    coreKey: 'dragon',
+    lengthInches: 14.5,
+    flexibility: 'Unyielding',
+    useTrueElder: true,
+  },
+  {
+    id: 'mcgonagall',
+    label: 'Minerva McGonagall',
+    desc: '9.5" Fir · Dragon Heartstring · Stiff',
+    woodKey: 'fir',
+    coreKey: 'dragon',
+    lengthInches: 9.5,
+    flexibility: 'Stiff',
+    useTrueElder: true,
+  },
+  {
+    id: 'bellatrix',
+    label: 'Bellatrix Lestrange (1st Wand)',
+    desc: '12.75" Walnut · Dragon Heartstring · Unyielding',
+    woodKey: 'walnut',
+    coreKey: 'dragon',
+    lengthInches: 12.75,
+    flexibility: 'Unyielding',
+    useTrueElder: true,
+  },
+  {
+    id: 'cedric',
+    label: 'Cedric Diggory',
+    desc: '12.25" Ash · Unicorn Hair · Springy',
+    woodKey: 'ash',
+    coreKey: 'unicorn',
+    lengthInches: 12.25,
+    flexibility: 'Springy',
+    useTrueElder: true,
+  },
+  {
+    id: 'neville',
+    label: 'Neville Longbottom (2nd Wand)',
+    desc: '13" Cherry · Unicorn Hair · Reasonably Pliant',
+    woodKey: 'cherry',
+    coreKey: 'unicorn',
+    lengthInches: 13,
+    flexibility: 'Reasonably Pliant',
+    useTrueElder: true,
+  },
+];
+
 export const LENGTH_OPTIONS: number[] = Array.from(
   { length: 21 },
   (_, i) => 9.5 + i * 0.25
@@ -446,14 +702,21 @@ export const MOD_SETTINGS: ModSettingEntry[] = [
     settingName: 'USE_TRUE_ELDER_STATS_FOR_ELDER_DRAGON',
     defaultValue: 'On (true)',
     description:
-      'Grants the full +50% Spell Damage and -25% Cooldown Deathly Hallow stats whenever you equip Elder wood with a Dragon Heartstring core. Turn this off if you prefer the balanced Elder + Dragon combo instead.',
+      'Grants the full +50% Spell Damage, -25% Cooldown, and +25% Perfect Protego Stupefy Counter stats whenever you equip Elder wood with a Dragon Heartstring core. Turn this off if you prefer the balanced Elder + Dragon combo instead.',
   },
   {
     title: '100x Test Mode',
     settingName: 'EXTREME_TEST_MODE',
     defaultValue: 'Off (false)',
     description:
-      'A quick testing toggle that multiplies your spell damage by 100x so you can instantly verify in combat that the mod is active. Keep this off for normal play.',
+      'A quick testing toggle that multiplies your spell damage by 100x and disables Ebony/Fir spell affinities so you can instantly verify in combat that the mod is active. Keep this off for normal play.',
+  },
+  {
+    title: '90% Cooldown Debug Mode',
+    settingName: 'DEBUG_COOLDOWN_90_PERCENT',
+    defaultValue: 'Off (false)',
+    description:
+      'Forces shared spell cooldowns to run at 10% of their normal duration (90% faster recharge) for quick cooldown testing. Keep this off for normal play.',
   },
 ];
 
@@ -461,7 +724,12 @@ export const PLAYER_FAQS: FaqEntry[] = [
   {
     question: 'Which wand stats affect gameplay right now?',
     answer:
-      'Your Spell Damage multiplier and Spell Cooldown speed are applied automatically during combat. Additional flavor stats like Ancient Magic gain, Stupefy, Healing, and Dark Arts bonuses are listed in the mod tables for future updates, with Lord Voldemort (Yew + Phoenix) and the True Elder Wand also granting direct active combat boosts today.',
+      'Four combat systems apply automatically: (1) Spell Damage multipliers from core, wood, length, flexibility, and active pairings; (2) Shared Spell Cooldown speed; (3) Perfect Protego Stupefy Counter damage and stun duration from Phoenix Feather, Ash, Blackthorn, Holly, Rowan, the Harry Potter pairing, and the True Elder Wand; and (4) Spell Affinities for Ebony (+8% Confringo & Diffindo damage) and Fir (+10% Transformation duration). Other entries like Ancient Magic Gain, Defense, Healing, and Dark Arts remain in the mod tables for future updates.',
+  },
+  {
+    question: 'How do Perfect Protego Stupefy counters work?',
+    answer:
+      'Landing a Perfect Protego deflection arms a 4-second window that scales your next Stupefy counter-attack damage and stun duration by your combined Protego, Stupefy, and Protego Counter bonuses. Harry Potter’s wand (Holly + Phoenix Feather) reaches +50% total counter strength.',
   },
   {
     question: 'Does the mod work with my existing save file?',
@@ -481,7 +749,7 @@ export const PLAYER_FAQS: FaqEntry[] = [
   {
     question: 'Which wand build has the highest spell damage?',
     answer:
-      'With True Elder Wand Mode enabled, Elder + Dragon Heartstring gives a flat 1.50x (+50%) Spell Damage and 25% faster cooldowns. Without the Elder Wand override, Yew + Phoenix Feather (Lord Voldemort pairing) with a 13"+ length and Rigid flexibility reaches 1.42x (+42%) Spell Damage, while Elder + Dragon (Standard Pairing) with a 13"+ Rigid wand reaches 1.56x (+56%).',
+      'With True Elder Wand Mode enabled, Elder + Dragon Heartstring gives a flat 1.50x (+50%) Spell Damage, 25% faster cooldowns, and +25% Perfect Protego Stupefy counters. Without the Elder Wand override, Yew + Phoenix Feather (Lord Voldemort pairing) with a 13"+ length and Rigid flexibility reaches 1.42x (+42%) Spell Damage, while Elder + Dragon (Standard Pairing) with a 13"+ Rigid wand reaches 1.56x (+56%).',
   },
 ];
 
@@ -493,6 +761,9 @@ export interface ComputedWandResult {
   ancientDmgMult: number;
   defenseMult: number;
   protegoMult: number;
+  perfectCounterBonus: number;
+  ebonyAffinityBonus: number;
+  firAffinityBonus: number;
   summary: string;
   matchedCombo: ComboEntry | null;
   lengthRuleLabel: string;
@@ -527,6 +798,9 @@ export function computeWandStats(
       ancientDmgMult: 1.0 + TRUE_ELDER_WAND.ancientDmg,
       defenseMult: 1.0,
       protegoMult: 1.0 + TRUE_ELDER_WAND.protego,
+      perfectCounterBonus: TRUE_ELDER_WAND.protego,
+      ebonyAffinityBonus: 0,
+      firAffinityBonus: 0,
       summary: TRUE_ELDER_WAND.label,
       matchedCombo: combo,
       lengthRuleLabel: 'Replaced by True Elder Wand',
@@ -652,6 +926,13 @@ export function computeWandStats(
     });
   }
 
+  const woodStupefy = wood.specialties.find((s) => s.key === 'stupefy')?.value ?? 0;
+  const woodProtegoCounter = wood.specialties.find((s) => s.key === 'protegoCounter')?.value ?? 0;
+  const ebonyAffinityBonus = wood.specialties.find((s) => s.key === 'affinityDamage')?.value ?? 0;
+  const firAffinityBonus = wood.specialties.find((s) => s.key === 'affinityDuration')?.value ?? 0;
+  const perfectCounterBonus =
+    protegoMult - 1 + woodStupefy + (combo?.stupefy ?? 0) + woodProtegoCounter;
+
   return {
     isTrueElderOverride: false,
     spellDmgMult,
@@ -660,6 +941,9 @@ export function computeWandStats(
     ancientDmgMult,
     defenseMult,
     protegoMult,
+    perfectCounterBonus,
+    ebonyAffinityBonus,
+    firAffinityBonus,
     summary: combo ? `${combo.character} (${combo.label})` : `${wood.name} + ${core.name}`,
     matchedCombo: combo,
     lengthRuleLabel,
