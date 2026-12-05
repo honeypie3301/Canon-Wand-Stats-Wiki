@@ -464,7 +464,7 @@ export default function StatsModal({
   return (
     <div
       id="stats-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex bg-black/80"
       role="dialog"
       aria-modal="true"
       aria-label="Telemetry Panel"
@@ -473,9 +473,9 @@ export default function StatsModal({
       <div
         id="stats-modal-container"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-2xl"
+        className="flex h-full w-full flex-col overflow-hidden bg-surface text-ink"
       >
-        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3.5">
+        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3.5 sm:px-8">
           <div className="flex min-w-0 items-center gap-4">
             <span className="font-display text-sm font-bold tracking-wide text-ink">
               Telemetry
@@ -529,36 +529,38 @@ export default function StatsModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-5 sm:p-8">
           {!isAuthorized ? (
-            <form onSubmit={handlePasswordSubmit} className="mx-auto max-w-sm space-y-4 py-8">
-              <div className="space-y-1">
-                <h2 className="font-display text-lg font-semibold text-ink">Access Locked</h2>
-                <p className="text-xs text-ink-muted">
-                  Enter the telemetry password to view visitor activity and live cursors.
-                </p>
-              </div>
+            <div className="flex min-h-full items-center justify-center">
+              <form onSubmit={handlePasswordSubmit} className="w-full max-w-sm space-y-4 py-8">
+                <div className="space-y-1">
+                  <h2 className="font-display text-lg font-semibold text-ink">Access Locked</h2>
+                  <p className="text-xs text-ink-muted">
+                    Enter the telemetry password to view visitor activity and live cursors.
+                  </p>
+                </div>
 
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Password"
-                autoFocus
-                className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-ink placeholder:text-ink-subtle focus:border-accent/60 focus:outline-none"
-              />
+                <input
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Password"
+                  autoFocus
+                  className="h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-ink placeholder:text-ink-subtle focus:border-accent/60 focus:outline-none"
+                />
 
-              {authError && <p className="text-xs text-red-400">{authError}</p>}
+                {authError && <p className="text-xs text-red-400">{authError}</p>}
 
-              <button
-                type="submit"
-                className="h-10 w-full rounded-lg bg-accent px-4 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
-              >
-                Unlock
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="h-10 w-full rounded-lg bg-accent px-4 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover"
+                >
+                  Unlock
+                </button>
+              </form>
+            </div>
           ) : activeTab === 'telemetry' ? (
-            <div className="space-y-6">
+            <div className="mx-auto w-full max-w-7xl space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-ink-subtle font-mono-tabular">
                   Device ID: {shortVisitorId} · {isDeviceIgnored ? 'Ignored' : 'Tracking Active'}
@@ -637,7 +639,7 @@ export default function StatsModal({
               {sortedPageViews.length > 0 && (
                 <div className="rounded-lg border border-line bg-canvas p-4">
                   <p className="mb-2.5 text-xs font-semibold text-ink-muted">Category Views</p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                     {sortedPageViews.map(([slug, count]) => (
                       <div
                         key={slug}
@@ -687,37 +689,37 @@ export default function StatsModal({
                   />
                 </div>
 
-                <div className="max-h-72 overflow-y-auto rounded-lg border border-line bg-canvas">
+                <div className="max-h-[55vh] min-h-[320px] overflow-auto rounded-lg border border-line bg-canvas">
                   {filteredLogs.length === 0 ? (
                     <p className="p-6 text-center text-xs text-ink-subtle">No matching events yet.</p>
                   ) : (
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                       <thead className="sticky top-0 border-b border-line bg-surface text-ink-subtle">
                         <tr>
-                          <th className="px-3 py-2 font-medium">Type</th>
-                          <th className="px-3 py-2 font-medium">Target / Page</th>
-                          <th className="px-3 py-2 font-medium">Visitor</th>
-                          <th className="px-3 py-2 font-medium">Client</th>
-                          <th className="px-3 py-2 text-right font-medium">Time</th>
+                          <th className="px-3.5 py-2.5 font-medium">Type</th>
+                          <th className="px-3.5 py-2.5 font-medium">Target / Page</th>
+                          <th className="px-3.5 py-2.5 font-medium">Visitor</th>
+                          <th className="px-3.5 py-2.5 font-medium">Client</th>
+                          <th className="px-3.5 py-2.5 text-right font-medium">Time</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line-soft font-mono-tabular">
                         {filteredLogs.map((log, idx) => (
                           <tr key={log.id || `${log.timestamp}-${idx}`} className="hover:bg-surface-alt">
-                            <td className="px-3 py-2 text-accent">{log.type}</td>
-                            <td className="max-w-[200px] truncate px-3 py-2 text-ink">
+                            <td className="whitespace-nowrap px-3.5 py-2 text-accent">{log.type}</td>
+                            <td className="max-w-md truncate px-3.5 py-2 text-ink">
                               {log.target ? `${log.target} (${log.page || log.slug})` : log.slug}
                             </td>
-                            <td className="px-3 py-2 text-ink-muted">
+                            <td className="whitespace-nowrap px-3.5 py-2 text-ink-muted">
                               {log.visitorId}
                               {log.visitorId === shortVisitorId && (
                                 <span className="ml-1.5 text-[10px] text-accent">(you)</span>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-ink-subtle">
+                            <td className="whitespace-nowrap px-3.5 py-2 text-ink-subtle">
                               {log.os || '—'} · {log.browser || '—'}
                             </td>
-                            <td className="px-3 py-2 text-right text-ink-subtle">
+                            <td className="whitespace-nowrap px-3.5 py-2 text-right text-ink-subtle">
                               {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : '—'}
                             </td>
                           </tr>
@@ -729,7 +731,7 @@ export default function StatsModal({
               </div>
             </div>
           ) : activeTab === 'cursors' ? (
-            <div className="space-y-6">
+            <div className="mx-auto w-full max-w-7xl space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
                   Transport:{' '}
@@ -953,7 +955,7 @@ export default function StatsModal({
               </div>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="mx-auto w-full max-w-4xl space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
                   Control Channel:{' '}
