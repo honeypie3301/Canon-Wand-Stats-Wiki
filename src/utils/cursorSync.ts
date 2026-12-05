@@ -74,6 +74,13 @@ export interface TransportStatus {
   broadcastConnected: boolean;
 }
 
+export interface GlobalRefreshSignal {
+  nonce: string;
+  initiatedBy: string;
+  issuedAt: number;
+  reason?: string;
+}
+
 export const DEFAULT_CURSORS_CONFIG: CursorsGlobalConfig = {
   enabled: true,
   showClickRipples: true,
@@ -99,6 +106,7 @@ const LOCAL_STYLE_STORAGE_KEY = 'wiki_cursor_style_v1';
 const LOCAL_TRAIL_COLOR_KEY = 'wiki_cursor_trail_color_v1';
 const LOCAL_STEALTH_STORAGE_KEY = 'wiki_cursor_stealth_v1';
 const CONFIG_CACHE_KEY = 'wiki_cursors_config_cache';
+const HANDLED_REFRESH_NONCES_KEY = 'wiki_handled_refresh_nonces_v1';
 
 const HEARTBEAT_INTERVAL_MS = 7000;
 const STALE_CURSOR_MS = 22000;
@@ -236,11 +244,17 @@ const transportStatus: TransportStatus = {
 
 let broadcastChannel: BroadcastChannel | null = null;
 let unsubscribeConfigSnap: (() => void) | null = null;
+let unsubscribeWikiControlSnap: (() => void) | null = null;
 let unsubscribeRoomSnap: (() => void) | null = null;
 let unsubscribeGlobalRoomsSnap: (() => void) | null = null;
 let staleSweepTimer: ReturnType<typeof setInterval> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let isEngineStarted = false;
+
+const handledRefreshNonces = new Set<string>();
+let activeRefreshSignal: GlobalRefreshSignal | null = null;
+let wikiControlInitialized = false;
+let wikiControlBaselineNonce: string | null = null;
 
 let lastLocalCursor: {
   dx: number;
@@ -272,6 +286,7 @@ const transportListeners = new Set<(status: TransportStatus) => void>();
 const globalPresenceListeners = new Set<() => void>();
 const followListeners = new Set<(sessionId: string | null) => void>();
 const stealthListeners = new Set<(stealth: boolean) => void>();
+const globalRefreshListeners = new Set<(signal: GlobalRefreshSignal | null) => void>();
 
 function notifyConfigListeners() {
   configListeners.forEach((cb) => {
@@ -475,6 +490,55 @@ function applyConfigLocally(incoming: Partial<CursorsGlobalConfig>, relayToBroad
   }
 }
 
+function hasHandledRefreshNonce(nonce: string): boolean {
+  if (!nonce) return true;
+  if (handledRefreshNonces.has(nonce)) return true;
+  try {
+    const raw = sessionStorage.getItem(HANDLED_REFRESH_NONCES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.includes(nonce)) {
+        handledRefreshNonces.add(nonce);
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
+function markRefreshNonceHandled(nonce: string) {
+  if (!nonce) return;
+  handledRefreshNonces.add(nonce);
+  try {
+    const raw = sessionStorage.getItem(HANDLED_REFRESH_NONCES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list: string[] = Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+    if (!list.includes(nonce)) list.push(nonce);
+    sessionStorage.setItem(HANDLED_REFRESH_NONCES_KEY, JSON.stringify(list.slice(-24)));
+  } catch {}
+}
+
+function handleIncomingGlobalRefresh(signal: GlobalRefreshSignal | null | undefined) {
+  if (!signal || typeof signal.nonce !== 'string' || !signal.nonce) return;
+  if (hasHandledRefreshNonce(signal.nonce)) return;
+  markRefreshNonceHandled(signal.nonce);
+  activeRefreshSignal = {
+    nonce: signal.nonce,
+    initiatedBy: String(signal.initiatedBy || 'ADMIN'),
+    issuedAt: Number(signal.issuedAt) || Date.now(),
+    ...(typeof signal.reason === 'string' && signal.reason.trim()
+      ? { reason: signal.reason.trim().slice(0, 120) }
+      : {}),
+  };
+  globalRefreshListeners.forEach((cb) => {
+    try {
+      cb(activeRefreshSignal);
+    } catch {}
+  });
+}
+
 function subscribeFirestoreConfig() {
   if (!hasConfig || !db || unsubscribeConfigSnap) return;
   try {
@@ -487,6 +551,62 @@ function subscribeFirestoreConfig() {
         if (snap.exists()) {
           applyConfigLocally(snap.data() as Partial<CursorsGlobalConfig>, true);
         }
+      },
+      () => {}
+    );
+  } catch {}
+}
+
+function subscribeFirestoreWikiControl() {
+  if (!hasConfig || !db || unsubscribeWikiControlSnap) return;
+  wikiControlInitialized = false;
+  wikiControlBaselineNonce = null;
+  try {
+    const controlRef = doc(db, 'stats', 'wiki_control');
+    unsubscribeWikiControlSnap = onSnapshot(
+      controlRef,
+      (snap) => {
+        transportStatus.firestoreConnected = true;
+        notifyTransportListeners();
+        const data = snap.exists()
+          ? (snap.data() as {
+              refreshNonce?: string;
+              nonce?: string;
+              initiatedBy?: string;
+              issuedAt?: number;
+              initiatedAt?: number;
+              reason?: string;
+            })
+          : null;
+        const incomingNonce =
+          typeof data?.refreshNonce === 'string' && data.refreshNonce
+            ? data.refreshNonce
+            : typeof data?.nonce === 'string' && data.nonce
+              ? data.nonce
+              : null;
+
+        if (!wikiControlInitialized) {
+          wikiControlInitialized = true;
+          wikiControlBaselineNonce = incomingNonce;
+          if (incomingNonce) markRefreshNonceHandled(incomingNonce);
+          return;
+        }
+
+        if (!incomingNonce || incomingNonce === wikiControlBaselineNonce) return;
+        wikiControlBaselineNonce = incomingNonce;
+
+        const issuedAt = Number(data?.issuedAt || data?.initiatedAt || Date.now());
+        if (Date.now() - issuedAt > 120_000) {
+          markRefreshNonceHandled(incomingNonce);
+          return;
+        }
+
+        handleIncomingGlobalRefresh({
+          nonce: incomingNonce,
+          initiatedBy: String(data?.initiatedBy || 'ADMIN'),
+          issuedAt,
+          reason: typeof data?.reason === 'string' && data.reason ? data.reason : undefined,
+        });
       },
       () => {}
     );
@@ -661,6 +781,8 @@ function initBroadcastChannel() {
         removeRemoteCursor(msg.sessionId, msg.slug);
       } else if (msg.type === 'cursors:config' && msg.config) {
         applyConfigLocally(msg.config as Partial<CursorsGlobalConfig>, false);
+      } else if (msg.type === 'wiki:force_refresh' && msg.signal) {
+        handleIncomingGlobalRefresh(msg.signal as GlobalRefreshSignal);
       }
     };
   } catch {}
@@ -675,6 +797,7 @@ export function initCursorSync(initialSlug: string): () => void {
   isEngineStarted = true;
   initBroadcastChannel();
   subscribeFirestoreConfig();
+  subscribeFirestoreWikiControl();
   subscribeFirestoreRoom(activeSlug);
 
   staleSweepTimer = setInterval(() => {
@@ -751,6 +874,12 @@ export function initCursorSync(initialSlug: string): () => void {
       unsubscribeConfigSnap();
       unsubscribeConfigSnap = null;
     }
+    if (unsubscribeWikiControlSnap) {
+      unsubscribeWikiControlSnap();
+      unsubscribeWikiControlSnap = null;
+    }
+    wikiControlInitialized = false;
+    wikiControlBaselineNonce = null;
     if (unsubscribeRoomSnap) {
       unsubscribeRoomSnap();
       unsubscribeRoomSnap = null;
@@ -874,6 +1003,71 @@ export function broadcastCursorConfigUpdate(
       void setDoc(doc(db, 'stats', 'cursors_config'), next, { merge: true }).catch(() => {});
     } catch {}
   }
+}
+
+export async function broadcastGlobalWikiRefresh(options?: {
+  reason?: string;
+  reloadSelf?: boolean;
+  initiatedBy?: string;
+}): Promise<{ signal: GlobalRefreshSignal; firestoreSent: boolean }> {
+  const nonce = `rf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const cleanReason =
+    typeof options?.reason === 'string' ? options.reason.trim().slice(0, 120) : '';
+  const signal: GlobalRefreshSignal = {
+    nonce,
+    initiatedBy: options?.initiatedBy || cachedShortVisitorId,
+    issuedAt: Date.now(),
+    ...(cleanReason ? { reason: cleanReason } : {}),
+  };
+
+  wikiControlBaselineNonce = nonce;
+
+  if (options?.reloadSelf) {
+    handleIncomingGlobalRefresh(signal);
+  } else {
+    markRefreshNonceHandled(nonce);
+  }
+
+  if (broadcastChannel) {
+    try {
+      broadcastChannel.postMessage({
+        type: 'wiki:force_refresh',
+        signal,
+        origin: LOCAL_SESSION_ID,
+      });
+    } catch {}
+  }
+
+  let firestoreSent = false;
+  if (hasConfig && db) {
+    try {
+      await setDoc(
+        doc(db, 'stats', 'wiki_control'),
+        {
+          refreshNonce: signal.nonce,
+          initiatedBy: signal.initiatedBy,
+          issuedAt: signal.issuedAt,
+          reason: signal.reason || '',
+        },
+        { merge: true }
+      );
+      firestoreSent = true;
+    } catch {}
+  }
+
+  return { signal, firestoreSent };
+}
+
+export function useGlobalRefreshSignal(): GlobalRefreshSignal | null {
+  const [signal, setSignal] = useState<GlobalRefreshSignal | null>(activeRefreshSignal);
+  useEffect(() => {
+    globalRefreshListeners.add(setSignal);
+    setSignal(activeRefreshSignal);
+    return () => {
+      globalRefreshListeners.delete(setSignal);
+    };
+  }, []);
+  return signal;
 }
 
 export function getRemoteCursorsMap(): Map<string, RemoteCursorData> {

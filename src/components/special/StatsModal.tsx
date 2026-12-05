@@ -1,11 +1,12 @@
-import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
 } from 'firebase/firestore';
@@ -14,7 +15,9 @@ import { CategoryId } from '../../data/wandData';
 import {
   CURSOR_PACK_META,
   CursorStyleId,
+  GlobalRefreshSignal,
   broadcastCursorConfigUpdate,
+  broadcastGlobalWikiRefresh,
   getLocalVisitorColor,
   getVisitorColor,
   useAllRemotePeers,
@@ -103,7 +106,7 @@ export default function StatsModal({
   onAuthStateSync,
   onJumpToSlug,
 }: StatsModalProps) {
-  const [activeTab, setActiveTab] = useState<'telemetry' | 'cursors'>('telemetry');
+  const [activeTab, setActiveTab] = useState<'telemetry' | 'cursors' | 'system'>('telemetry');
   const [adminToken, setAdminToken] = useState<string | null>(() => getPersistedAdminToken());
   const [tokenVerified, setTokenVerified] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -111,8 +114,18 @@ export default function StatsModal({
 
   const [stats, setStats] = useState<StatsData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [logFilter, setLogFilter] = useState<'all' | 'unique' | 'repeat' | 'click' | 'visibility'>('all');
   const [visitorFilter, setVisitorFilter] = useState('');
+  const [refreshReason, setRefreshReason] = useState('');
+  const [reloadSelfOnPush, setReloadSelfOnPush] = useState(false);
+  const [pushingRefresh, setPushingRefresh] = useState(false);
+  const [refreshCooldown, setRefreshCooldown] = useState(0);
+  const [lastRefreshBroadcast, setLastRefreshBroadcast] = useState<{
+    signal: GlobalRefreshSignal;
+    firestoreSent: boolean;
+  } | null>(null);
   const [isDeviceIgnored, setIsDeviceIgnored] = useState<boolean>(
     () => typeof localStorage !== 'undefined' && localStorage.getItem('wiki_telemetry_ignore_device') === 'true'
   );
@@ -130,6 +143,13 @@ export default function StatsModal({
     } catch {}
     return false;
   });
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const visitorId = useMemo(() => getOrCreateVisitorId(), []);
   const shortVisitorId = visitorId.substring(0, 12);
@@ -163,8 +183,20 @@ export default function StatsModal({
     };
   }, [adminToken]);
 
-  const fetchStats = async () => {
-    setLoading(true);
+  const readLocalStatsFallback = useCallback((): StatsData => {
+    try {
+      const localRaw = localStorage.getItem('local_wiki_stats');
+      if (localRaw) {
+        return JSON.parse(localRaw) as StatsData;
+      }
+    } catch {}
+    return { uniqueCount: 0, repeatCount: 0, totalCount: 0, pageViews: {}, logs: [] };
+  }, []);
+
+  const handleManualRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    const minSpin = new Promise<void>((resolve) => setTimeout(resolve, 320));
     try {
       if (hasConfig && db) {
         const [globalSnap, logsSnap] = await Promise.all([
@@ -187,6 +219,8 @@ export default function StatsModal({
             page: raw.page,
           });
         });
+        await minSpin;
+        if (!mountedRef.current) return;
         setStats({
           uniqueCount: Number(gData.uniqueCount || 0),
           repeatCount: Number(gData.repeatCount || 0),
@@ -194,29 +228,118 @@ export default function StatsModal({
           pageViews: (gData.pageViews as Record<string, number>) || {},
           logs,
         });
+        setLastSyncedAt(Date.now());
         setLoading(false);
+        setRefreshing(false);
         return;
       }
     } catch {}
 
-    try {
-      const localRaw = localStorage.getItem('local_wiki_stats');
-      if (localRaw) {
-        setStats(JSON.parse(localRaw) as StatsData);
-      } else {
-        setStats({ uniqueCount: 0, repeatCount: 0, totalCount: 0, pageViews: {}, logs: [] });
-      }
-    } catch {
-      setStats({ uniqueCount: 0, repeatCount: 0, totalCount: 0, pageViews: {}, logs: [] });
-    }
+    await minSpin;
+    if (!mountedRef.current) return;
+    setStats(readLocalStatsFallback());
+    setLastSyncedAt(Date.now());
     setLoading(false);
-  };
+    setRefreshing(false);
+  }, [refreshing, readLocalStatsFallback]);
 
   useEffect(() => {
-    if (isOpen && isAuthorized) {
-      void fetchStats();
+    if (!isOpen || !isAuthorized) return;
+
+    if (!hasConfig || !db) {
+      setStats(readLocalStatsFallback());
+      setLastSyncedAt(Date.now());
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === 'local_wiki_stats') {
+          setStats(readLocalStatsFallback());
+          setLastSyncedAt(Date.now());
+        }
+      };
+      window.addEventListener('storage', onStorage);
+      return () => window.removeEventListener('storage', onStorage);
     }
-  }, [isOpen, isAuthorized]);
+
+    setLoading(true);
+    let settled = false;
+    const markSettled = () => {
+      if (!settled) {
+        settled = true;
+        setLoading(false);
+      }
+    };
+
+    const unsubGlobal = onSnapshot(
+      doc(db, 'stats', 'global'),
+      (globalSnap) => {
+        const gData = globalSnap.exists() ? globalSnap.data() : {};
+        setStats((prev) => ({
+          uniqueCount: Number(gData.uniqueCount || 0),
+          repeatCount: Number(gData.repeatCount || 0),
+          totalCount: Number(gData.totalCount || 0),
+          pageViews: (gData.pageViews as Record<string, number>) || {},
+          logs: prev?.logs ?? [],
+        }));
+        setLastSyncedAt(Date.now());
+        markSettled();
+      },
+      () => {
+        setStats((prev) => prev ?? readLocalStatsFallback());
+        markSettled();
+      }
+    );
+
+    const logsQuery = query(
+      collection(db, 'telemetry_logs'),
+      orderBy('timestamp', 'desc'),
+      limit(200)
+    );
+    const unsubLogs = onSnapshot(
+      logsQuery,
+      (logsSnap) => {
+        const logs: TelemetryLog[] = [];
+        logsSnap.forEach((d) => {
+          const raw = d.data();
+          logs.push({
+            id: d.id,
+            timestamp: formatTimestamp(raw.timestamp),
+            type: raw.type || 'repeat',
+            slug: raw.slug || 'overview',
+            visitorId: raw.visitorId || 'unknown',
+            os: raw.os,
+            browser: raw.browser,
+            target: raw.target,
+            page: raw.page,
+          });
+        });
+        setStats((prev) => ({
+          uniqueCount: prev?.uniqueCount ?? 0,
+          repeatCount: prev?.repeatCount ?? 0,
+          totalCount: prev?.totalCount ?? 0,
+          pageViews: prev?.pageViews ?? {},
+          logs,
+        }));
+        setLastSyncedAt(Date.now());
+        markSettled();
+      },
+      () => {
+        setStats((prev) => prev ?? readLocalStatsFallback());
+        markSettled();
+      }
+    );
+
+    return () => {
+      unsubGlobal();
+      unsubLogs();
+    };
+  }, [isOpen, isAuthorized, readLocalStatsFallback]);
+
+  useEffect(() => {
+    if (refreshCooldown <= 0) return;
+    const t = setInterval(() => {
+      setRefreshCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [refreshCooldown]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -252,6 +375,23 @@ export default function StatsModal({
     clearPersistedAdminToken();
     setAdminToken(null);
     setTokenVerified(false);
+  };
+
+  const handlePushGlobalRefresh = async () => {
+    if (pushingRefresh || refreshCooldown > 0) return;
+    setPushingRefresh(true);
+    try {
+      const res = await broadcastGlobalWikiRefresh({
+        reason: refreshReason,
+        reloadSelf: reloadSelfOnPush,
+        initiatedBy: shortVisitorId,
+      });
+      if (!mountedRef.current) return;
+      setLastRefreshBroadcast(res);
+      setRefreshCooldown(3);
+    } finally {
+      if (mountedRef.current) setPushingRefresh(false);
+    }
   };
 
   const toggleIgnoreDevice = () => {
@@ -364,6 +504,17 @@ export default function StatsModal({
                 >
                   Live Cursors ({allPeers.length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('system')}
+                  className={`rounded-md px-3 py-1 font-medium transition-colors ${
+                    activeTab === 'system'
+                      ? 'bg-accent-soft text-accent-text'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  System
+                </button>
               </div>
             )}
           </div>
@@ -411,15 +562,22 @@ export default function StatsModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-ink-subtle font-mono-tabular">
                   Device ID: {shortVisitorId} · {isDeviceIgnored ? 'Ignored' : 'Tracking Active'}
+                  {lastSyncedAt && (
+                    <span className="ml-2 text-ink-subtle">
+                      · Live {new Date(lastSyncedAt).toLocaleTimeString()}
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <button
+                    id="stats-refresh-btn"
                     type="button"
-                    onClick={fetchStats}
-                    disabled={loading}
-                    className="rounded-lg border border-line bg-canvas px-3 py-1.5 font-medium text-ink transition-colors hover:border-accent/60"
+                    onClick={() => void handleManualRefresh()}
+                    disabled={loading || refreshing}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 py-1.5 font-medium text-ink transition-colors hover:border-accent/60 disabled:opacity-60"
                   >
-                    {loading ? 'Loading...' : 'Refresh'}
+                    <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
+                    <span>{refreshing ? 'Syncing...' : loading ? 'Loading...' : 'Refresh'}</span>
                   </button>
                   <button
                     type="button"
@@ -570,7 +728,7 @@ export default function StatsModal({
                 </div>
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'cursors' ? (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
@@ -792,6 +950,85 @@ export default function StatsModal({
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>
+                  Control Channel:{' '}
+                  <strong className="text-ink">
+                    {transport.firestoreConnected
+                      ? 'Firestore Live'
+                      : transport.broadcastConnected
+                        ? 'Local Tab Sync'
+                        : 'Connecting'}
+                  </strong>
+                </span>
+                <span className="font-mono-tabular text-ink-subtle">
+                  Active Visitors: {allPeers.length}
+                </span>
+              </div>
+
+              <div className="space-y-4 rounded-lg border border-line bg-canvas p-5">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-ink">Global Wiki Refresh</p>
+                  <p className="text-xs leading-relaxed text-ink-muted">
+                    Broadcast a reload prompt with a 3-second countdown to all open visitor tabs.
+                    Visitors receive a toast notice, clear transient stats caches, and reload
+                    automatically.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="global-refresh-reason" className="block text-xs text-ink-subtle">
+                    Visitor Notice (optional)
+                  </label>
+                  <input
+                    id="global-refresh-reason"
+                    type="text"
+                    maxLength={120}
+                    value={refreshReason}
+                    onChange={(e) => setRefreshReason(e.target.value)}
+                    placeholder="e.g. Updated wand table data"
+                    className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs text-ink placeholder:text-ink-subtle focus:border-accent/60 focus:outline-none"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted select-none">
+                  <input
+                    type="checkbox"
+                    checked={reloadSelfOnPush}
+                    onChange={(e) => setReloadSelfOnPush(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-line accent-[var(--ui-accent)]"
+                  />
+                  <span>Also reload this tab</span>
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handlePushGlobalRefresh()}
+                    disabled={pushingRefresh || refreshCooldown > 0}
+                    className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-hover disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${pushingRefresh ? 'animate-spin' : ''}`} />
+                    <span>
+                      {pushingRefresh
+                        ? 'Pushing Refresh...'
+                        : refreshCooldown > 0
+                          ? `Sent (${refreshCooldown}s)`
+                          : 'Push Global Refresh'}
+                    </span>
+                  </button>
+
+                  {lastRefreshBroadcast && (
+                    <span className="font-mono-tabular text-[11px] text-ink-subtle">
+                      Last pushed {new Date(lastRefreshBroadcast.signal.issuedAt).toLocaleTimeString()} ·{' '}
+                      {lastRefreshBroadcast.firestoreSent ? 'Firestore + Local' : 'Local Tabs Only'}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           )}

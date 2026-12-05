@@ -24,8 +24,8 @@ service cloud.firestore {
     }
 
     match /stats/{docId} {
-      allow read: if docId == 'global' || docId == 'cursors_config' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
-      allow create, update: if docId == 'global' || docId == 'cursors_config' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
+      allow read: if docId == 'global' || docId == 'cursors_config' || docId == 'wiki_control' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
+      allow create, update: if docId == 'global' || docId == 'cursors_config' || docId == 'wiki_control' || docId.matches('^cursors_room_[a-zA-Z0-9_\\-]+$');
       allow delete: if false;
     }
 

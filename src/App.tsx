@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Sidebar } from './components/Sidebar';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WandCalculator } from './components/WandCalculator';
+import GlobalRefreshOverlay from './components/special/GlobalRefreshOverlay';
 import LiveCursorsOverlay from './components/special/LiveCursorsOverlay';
 import {
   CombosSection,
@@ -208,6 +209,7 @@ function WikiShell() {
       if (
         target.closest('#stats-modal-container') ||
         target.closest('#stats-modal-backdrop') ||
+        target.closest('#global-refresh-overlay') ||
         target.closest('#secret-c-button')
       ) {
         return;
@@ -563,6 +565,8 @@ function WikiShell() {
         isTelemetryUnlocked={isTelemetryUnlocked}
         onNavigateSlug={handleNavigateSlug}
       />
+
+      <GlobalRefreshOverlay />
 
       {statsOpen && (
         <Suspense fallback={null}>
