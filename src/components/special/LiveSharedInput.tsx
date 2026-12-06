@@ -8,6 +8,10 @@ const LIVE_TEXT_CHANNEL = 'canon_wand_live_text_v1';
 const MAX_LIVE_TEXT_LENGTH = 300;
 const WRITE_DEBOUNCE_MS = 160;
 
+interface LiveSharedInputProps {
+  canEdit: boolean;
+}
+
 interface StoredLiveText {
   text: string;
   updatedAt: number;
@@ -38,11 +42,13 @@ function saveLocalLiveText(text: string, updatedAt: number) {
   } catch {}
 }
 
-export default function LiveSharedInput() {
+export default function LiveSharedInput({ canEdit }: LiveSharedInputProps) {
   const initial = readLocalLiveText();
   const [text, setText] = useState<string>(initial.text);
   const [updatedAt, setUpdatedAt] = useState<number>(initial.updatedAt);
 
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
   const channelRef = useRef<BroadcastChannel | null>(null);
   const writeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLocalEditAtRef = useRef<number>(0);
@@ -70,7 +76,7 @@ export default function LiveSharedInput() {
       clearTimeout(writeTimerRef.current);
       writeTimerRef.current = null;
     }
-    if (dirtyTextRef.current !== null) {
+    if (dirtyTextRef.current !== null && canEditRef.current) {
       commitFirestore(dirtyTextRef.current, pendingAtRef.current || Date.now());
     }
   }, [commitFirestore]);
@@ -89,7 +95,7 @@ export default function LiveSharedInput() {
           } | null;
           if (!msg || msg.origin === LOCAL_SESSION_ID || msg.type !== 'live_text:update') return;
           if (typeof msg.text !== 'string') return;
-          if (Date.now() - lastLocalEditAtRef.current < 900) return;
+          if (canEditRef.current && Date.now() - lastLocalEditAtRef.current < 900) return;
 
           const nextText = msg.text.slice(0, MAX_LIVE_TEXT_LENGTH);
           const nextTs = Number(msg.updatedAt) || Date.now();
@@ -102,7 +108,7 @@ export default function LiveSharedInput() {
 
     const onStorage = (e: StorageEvent) => {
       if (e.key !== LIVE_TEXT_STORAGE_KEY || !e.newValue) return;
-      if (Date.now() - lastLocalEditAtRef.current < 900) return;
+      if (canEditRef.current && Date.now() - lastLocalEditAtRef.current < 900) return;
       try {
         const parsed = JSON.parse(e.newValue) as Partial<StoredLiveText>;
         if (typeof parsed.text === 'string') {
@@ -127,7 +133,7 @@ export default function LiveSharedInput() {
             };
             if (data.originSessionId === LOCAL_SESSION_ID) return;
             if (typeof data.text !== 'string') return;
-            if (Date.now() - lastLocalEditAtRef.current < 900) return;
+            if (canEditRef.current && Date.now() - lastLocalEditAtRef.current < 900) return;
 
             const nextText = data.text.slice(0, MAX_LIVE_TEXT_LENGTH);
             const nextTs = Number(data.updatedAt) || Date.now();
@@ -152,6 +158,7 @@ export default function LiveSharedInput() {
   }, [flushPendingWrite]);
 
   const handleChange = (raw: string) => {
+    if (!canEdit) return;
     const nextText = raw.slice(0, MAX_LIVE_TEXT_LENGTH);
     const now = Date.now();
     lastLocalEditAtRef.current = now;
@@ -178,15 +185,17 @@ export default function LiveSharedInput() {
     }
     writeTimerRef.current = setTimeout(() => {
       writeTimerRef.current = null;
-      if (dirtyTextRef.current !== null) {
+      if (dirtyTextRef.current !== null && canEditRef.current) {
         commitFirestore(dirtyTextRef.current, pendingAtRef.current);
       }
     }, WRITE_DEBOUNCE_MS);
   };
 
   const handleClear = () => {
+    if (!canEdit) return;
     const now = Date.now();
     lastLocalEditAtRef.current = now;
+    dirtyTextRef.current = null;
     if (writeTimerRef.current) {
       clearTimeout(writeTimerRef.current);
       writeTimerRef.current = null;
@@ -209,6 +218,25 @@ export default function LiveSharedInput() {
     commitFirestore('', now);
   };
 
+  if (!canEdit) {
+    if (!text.trim()) return null;
+    return (
+      <div className="space-y-1.5 border-t border-line-soft pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-accent">Live Note</span>
+          {updatedAt > 0 && (
+            <span className="font-mono-tabular text-[11px] text-ink-subtle">
+              Updated {new Date(updatedAt).toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+        <p className="rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-sm leading-relaxed break-words text-ink">
+          {text}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2 border-t border-line-soft pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -230,7 +258,7 @@ export default function LiveSharedInput() {
           value={text}
           onChange={(e) => handleChange(e.target.value)}
           onBlur={flushPendingWrite}
-          placeholder="Type live text synced for everyone on this page..."
+          placeholder="Type live text visible to everyone on this page..."
           aria-label="Live shared text input"
           className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 text-sm text-ink placeholder:text-ink-subtle transition-colors duration-150 focus:border-accent/60 focus:outline-none"
         />

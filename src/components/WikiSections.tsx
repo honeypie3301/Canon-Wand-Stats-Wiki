@@ -18,9 +18,13 @@ import LiveSharedInput from './special/LiveSharedInput';
 
 interface OverviewSectionProps {
   onNavigate: (id: CategoryId) => void;
+  isTelemetryUnlocked?: boolean;
 }
 
-export function OverviewSection({ onNavigate }: OverviewSectionProps) {
+export function OverviewSection({
+  onNavigate,
+  isTelemetryUnlocked = false,
+}: OverviewSectionProps) {
   return (
     <section aria-labelledby="overview-heading" className="space-y-10">
       <div className="space-y-4 border-b border-line-soft pb-8">
@@ -112,7 +116,7 @@ export function OverviewSection({ onNavigate }: OverviewSectionProps) {
           </li>
         </ul>
 
-        <LiveSharedInput />
+        <LiveSharedInput canEdit={isTelemetryUnlocked} />
       </div>
     </section>
   );

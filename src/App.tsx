@@ -554,7 +554,10 @@ function WikiShell() {
             ) : (
               <>
                 {activeCategory === 'overview' && (
-                  <OverviewSection onNavigate={handleSelectCategory} />
+                  <OverviewSection
+                    onNavigate={handleSelectCategory}
+                    isTelemetryUnlocked={isTelemetryUnlocked}
+                  />
                 )}
                 {activeCategory === 'calculator' && <WandCalculator />}
                 {activeCategory === 'cores' && <CoresSection />}
