@@ -14,6 +14,7 @@ import {
   computeWandStats,
   formatPct,
 } from '../data/wandData';
+import LiveSharedInput from './special/LiveSharedInput';
 
 interface OverviewSectionProps {
   onNavigate: (id: CategoryId) => void;
@@ -110,6 +111,8 @@ export function OverviewSection({ onNavigate }: OverviewSectionProps) {
             (+10%).
           </li>
         </ul>
+
+        <LiveSharedInput />
       </div>
     </section>
   );
