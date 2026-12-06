@@ -7,6 +7,32 @@ export type CategoryId =
   | 'tuning'
   | 'faq';
 
+export type VanillaCoreKey = 'dragon' | 'phoenix' | 'unicorn';
+
+export type EditorCoreKey =
+  | 'thestral'
+  | 'thunderbird'
+  | 'hornedserpent'
+  | 'africanmermaid'
+  | 'basilisk'
+  | 'coral'
+  | 'curupira'
+  | 'dittany'
+  | 'fairywing'
+  | 'jackalope'
+  | 'kelpie'
+  | 'kneazle'
+  | 'rougarou'
+  | 'shell'
+  | 'snallygaster'
+  | 'troll'
+  | 'veela'
+  | 'wampus'
+  | 'whiterivermonster'
+  | 'bone';
+
+export type CoreKey = VanillaCoreKey | EditorCoreKey;
+
 export interface WikiCategory {
   id: CategoryId;
   label: string;
@@ -15,7 +41,7 @@ export interface WikiCategory {
 }
 
 export interface CoreEntry {
-  key: 'dragon' | 'phoenix' | 'unicorn';
+  key: VanillaCoreKey;
   name: string;
   playstyle: string;
   spellDmg: number;
@@ -27,11 +53,28 @@ export interface CoreEntry {
   summary: string;
 }
 
+export interface EditorCoreEntry {
+  key: EditorCoreKey;
+  name: string;
+  spellDmg: number;
+  cooldown: number;
+  defense?: number;
+  protego?: number;
+  crucioDamage?: number;
+  spellDuration?: {
+    spell: string;
+    value: number;
+  }[];
+  whiteRiverForce?: boolean;
+  note?: string;
+}
+
 export interface WoodSpecialty {
   key: string;
   label: string;
   value: number;
   active?: boolean;
+  experimental?: boolean;
 }
 
 export interface WoodEntry {
@@ -47,13 +90,14 @@ export interface WoodEntry {
 export interface ComboEntry {
   key: string;
   woodKey: string;
-  coreKey: 'dragon' | 'phoenix' | 'unicorn';
+  coreKey: VanillaCoreKey;
   character: string;
   label: string;
   spellDmg: number;
   ancientDmg: number;
+  darkArts?: number;
   stupefy?: number;
-  retainedBonuses: { label: string; value: number; active?: boolean }[];
+  retainedBonuses: { label: string; value: number; active?: boolean; experimental?: boolean }[];
   note?: string;
 }
 
@@ -68,7 +112,7 @@ export interface CanonWandBuild {
   note: string;
   calcBuild?: {
     woodKey: string;
-    coreKey: 'dragon' | 'phoenix' | 'unicorn';
+    coreKey: CoreKey;
     lengthInches: number;
     flexibility: string;
   };
@@ -79,7 +123,7 @@ export interface CalculatorPreset {
   label: string;
   desc: string;
   woodKey: string;
-  coreKey: 'dragon' | 'phoenix' | 'unicorn';
+  coreKey: CoreKey;
   lengthInches: number;
   flexibility: string;
   useTrueElder: boolean;
@@ -112,13 +156,13 @@ export const CATEGORIES: WikiCategory[] = [
   {
     id: 'calculator',
     label: 'Wand Calculator',
-    description: 'Preview your exact spell damage and cooldown speed for any wand build.',
+    description: 'Preview your exact combat stats across vanilla and optional custom cores.',
   },
   {
     id: 'cores',
     label: 'Wand Cores',
-    count: '3',
-    description: 'Compare Dragon Heartstring, Phoenix Feather, and Unicorn Hair.',
+    count: '3 + 20',
+    description: 'Compare 3 vanilla Ollivanders cores and 20 optional Character Editor custom cores.',
   },
   {
     id: 'woods',
@@ -140,7 +184,7 @@ export const CATEGORIES: WikiCategory[] = [
   {
     id: 'faq',
     label: 'Settings & FAQ',
-    description: 'Easy customization options and common player questions.',
+    description: 'Customization toggles, optional Character Editor usage, and FAQs.',
   },
 ];
 
@@ -155,7 +199,7 @@ export const CORES: CoreEntry[] = [
     ancientGain: 0,
     defense: 0,
     protego: 0,
-    summary: 'Delivers the highest raw spell power at the cost of slightly longer spell cooldowns.',
+    summary: 'Delivers the highest vanilla raw spell power at the cost of slightly longer spell cooldowns.',
   },
   {
     key: 'phoenix',
@@ -167,7 +211,7 @@ export const CORES: CoreEntry[] = [
     ancientGain: 0.2,
     defense: 0,
     protego: 0.1,
-    summary: 'Balanced spell power with no cooldown penalty, designed around Ancient Magic and Protego.',
+    summary: 'Balanced spell power with no cooldown penalty, plus +10% Protego Counter when Experimental Perfect Protego is enabled.',
   },
   {
     key: 'unicorn',
@@ -179,7 +223,157 @@ export const CORES: CoreEntry[] = [
     ancientGain: 0,
     defense: 0.15,
     protego: 0,
-    summary: 'Shortest spell cooldowns for fast spell chaining, paired with protective defense flavor.',
+    summary: 'Shortest vanilla spell cooldowns (-15%) paired with an active +15% Defense bonus.',
+  },
+];
+
+export const EDITOR_CORES: EditorCoreEntry[] = [
+  {
+    key: 'thestral',
+    name: 'Thestral Tail Hair',
+    spellDmg: 0.12,
+    cooldown: -0.08,
+    note: 'Canon Elder Wand core. Pairing with Elder wood always activates True Elder Wand stats even if the Elder + Dragon override is disabled.',
+  },
+  {
+    key: 'thunderbird',
+    name: 'Thunderbird Tail Feather',
+    spellDmg: 0.2,
+    cooldown: 0.15,
+    spellDuration: [{ spell: 'Transformation', value: 0.15 }],
+    note: 'Highest raw spell damage among all cores (+20%), plus +15% Transformation duration on NPCs.',
+  },
+  {
+    key: 'hornedserpent',
+    name: 'Horned Serpent Horn',
+    spellDmg: 0.06,
+    cooldown: 0,
+    protego: 0.15,
+  },
+  {
+    key: 'africanmermaid',
+    name: 'African Mermaid Hair',
+    spellDmg: 0.04,
+    cooldown: 0,
+    protego: 0.2,
+  },
+  {
+    key: 'basilisk',
+    name: 'Basilisk Horn',
+    spellDmg: 0.16,
+    cooldown: 0.18,
+    crucioDamage: 0.12,
+    note: 'Adds an active +12% Crucio damage affinity alongside +16% Spell Damage.',
+  },
+  {
+    key: 'coral',
+    name: 'Coral',
+    spellDmg: 0.07,
+    cooldown: -0.04,
+    protego: 0.04,
+  },
+  {
+    key: 'curupira',
+    name: 'Curupira Hair',
+    spellDmg: 0.17,
+    cooldown: 0.2,
+    protego: 0.05,
+  },
+  {
+    key: 'dittany',
+    name: 'Dittany Stalk',
+    spellDmg: 0.02,
+    cooldown: 0,
+    protego: 0.12,
+  },
+  {
+    key: 'fairywing',
+    name: 'Fairy Wing',
+    spellDmg: 0.04,
+    cooldown: -0.12,
+    protego: 0.05,
+  },
+  {
+    key: 'jackalope',
+    name: 'Jackalope Antler',
+    spellDmg: 0.06,
+    cooldown: -0.1,
+    spellDuration: [
+      { spell: 'Levioso', value: 0.1 },
+      { spell: 'Arresto Momentum', value: 0.1 },
+    ],
+    note: 'Boosts both Levioso and Arresto Momentum durations by +10% on NPCs.',
+  },
+  {
+    key: 'kelpie',
+    name: 'Kelpie Hair',
+    spellDmg: 0.01,
+    cooldown: -0.07,
+  },
+  {
+    key: 'kneazle',
+    name: 'Kneazle Whisker',
+    spellDmg: 0.03,
+    cooldown: -0.04,
+    protego: 0.07,
+  },
+  {
+    key: 'rougarou',
+    name: 'Rougarou Hair',
+    spellDmg: 0.13,
+    cooldown: 0.05,
+    spellDuration: [{ spell: 'Imperius', value: 0.15 }],
+    note: 'Extends Imperius duration by +15% on NPCs.',
+  },
+  {
+    key: 'shell',
+    name: 'Shell',
+    spellDmg: 0.01,
+    cooldown: 0.04,
+    protego: 0.18,
+  },
+  {
+    key: 'snallygaster',
+    name: 'Snallygaster Heartstring',
+    spellDmg: 0.14,
+    cooldown: 0.06,
+  },
+  {
+    key: 'troll',
+    name: 'Troll Whisker',
+    spellDmg: 0.1,
+    cooldown: 0.14,
+    protego: 0.08,
+  },
+  {
+    key: 'veela',
+    name: 'Veela Hair',
+    spellDmg: 0.11,
+    cooldown: -0.05,
+    protego: -0.05,
+  },
+  {
+    key: 'wampus',
+    name: 'Wampus Cat Hair',
+    spellDmg: 0.09,
+    cooldown: -0.06,
+    protego: 0.06,
+  },
+  {
+    key: 'whiterivermonster',
+    name: 'White River Monster Spine',
+    spellDmg: 0.12,
+    cooldown: -0.03,
+    whiteRiverForce: true,
+    note: 'Scales Depulso and Descendo launch impulse by 1.35x (+35% force) when enabled.',
+  },
+  {
+    key: 'bone',
+    name: 'Bone',
+    spellDmg: 0.07,
+    cooldown: 0.04,
+    defense: 0.06,
+    note: 'Grants an active +6% Defense bonus.',
   },
 ];
 
@@ -191,7 +385,7 @@ export const WOODS: WoodEntry[] = [
     key: 'ash',
     name: 'Ash',
     spellDmg: 0.05,
-    specialties: [{ key: 'stupefy', label: 'Stupefy Counter', value: 0.1, active: true }],
+    specialties: [{ key: 'stupefy', label: 'Stupefy Counter', value: 0.1, experimental: true }],
   },
   { key: 'aspen', name: 'Aspen', spellDmg: 0.09, specialties: [] },
   { key: 'beech', name: 'Beech', spellDmg: 0.04, specialties: [] },
@@ -199,7 +393,9 @@ export const WOODS: WoodEntry[] = [
     key: 'blackthorn',
     name: 'Blackthorn',
     spellDmg: 0.1,
-    specialties: [{ key: 'protegoCounter', label: 'Protego Counter', value: 0.1, active: true }],
+    specialties: [
+      { key: 'protegoCounter', label: 'Protego Counter', value: 0.1, experimental: true },
+    ],
   },
   { key: 'blackwalnut', name: 'Black Walnut', spellDmg: 0.07, specialties: [] },
   { key: 'cedar', name: 'Cedar', spellDmg: 0.05, specialties: [] },
@@ -225,8 +421,8 @@ export const WOODS: WoodEntry[] = [
     name: 'Elder',
     spellDmg: 0.12,
     defense: -0.1,
-    specialties: [{ key: 'defense', label: 'Defense', value: -0.1 }],
-    note: 'Highest base wood damage (+12%), paired with a slight glass-cannon defense trade-off.',
+    specialties: [{ key: 'defense', label: 'Defense', value: -0.1, active: true }],
+    note: 'Highest base wood damage (+12%), paired with an active -10% Defense glass-cannon trade-off (overridden if True Elder Wand triggers).',
   },
   { key: 'elm', name: 'Elm', spellDmg: 0.06, specialties: [] },
   {
@@ -267,8 +463,8 @@ export const WOODS: WoodEntry[] = [
     spellDmg: 0.05,
     protego: 0.15,
     specialties: [
-      { key: 'protego', label: 'Protego Counter', value: 0.15, active: true },
-      { key: 'stupefy', label: 'Stupefy Counter', value: 0.1, active: true },
+      { key: 'protego', label: 'Protego Counter', value: 0.15, experimental: true },
+      { key: 'stupefy', label: 'Stupefy Counter', value: 0.1, experimental: true },
     ],
   },
   { key: 'hornbeam', name: 'Hornbeam', spellDmg: 0.06, specialties: [] },
@@ -289,7 +485,9 @@ export const WOODS: WoodEntry[] = [
     key: 'rowan',
     name: 'Rowan',
     spellDmg: 0.05,
-    specialties: [{ key: 'protegoCounter', label: 'Protego Counter', value: 0.1, active: true }],
+    specialties: [
+      { key: 'protegoCounter', label: 'Protego Counter', value: 0.1, experimental: true },
+    ],
   },
   { key: 'silverlime', name: 'Silver Lime', spellDmg: 0.04, specialties: [] },
   { key: 'spruce', name: 'Spruce', spellDmg: 0.06, specialties: [] },
@@ -298,7 +496,14 @@ export const WOODS: WoodEntry[] = [
     key: 'vine',
     name: 'Vine',
     spellDmg: 0.05,
-    specialties: [{ key: 'controlForce', label: 'Control Force', value: 0.15 }],
+    specialties: [
+      {
+        key: 'controlForce',
+        label: 'Control Duration (Arresto, Glacius, Levioso, Transformation)',
+        value: 0.15,
+        active: true,
+      },
+    ],
   },
   { key: 'walnut', name: 'Walnut', spellDmg: 0.08, specialties: [] },
   {
@@ -314,7 +519,9 @@ export const WOODS: WoodEntry[] = [
     key: 'yew',
     name: 'Yew',
     spellDmg: 0.11,
-    specialties: [{ key: 'darkArts', label: 'Dark Arts', value: 0.12 }],
+    specialties: [
+      { key: 'darkArts', label: 'Dark Arts Dmg & Imperius Duration', value: 0.12, active: true },
+    ],
   },
 ];
 
@@ -329,10 +536,10 @@ export const COMBOS: ComboEntry[] = [
     ancientDmg: 0,
     stupefy: 0.15,
     retainedBonuses: [
-      { label: 'Stupefy Counter', value: 0.15, active: true },
+      { label: 'Stupefy Counter', value: 0.15, experimental: true },
       { label: 'Ancient Magic Gain', value: 0.15 },
     ],
-    note: 'Adds an active +15% Perfect Protego Stupefy bonus, stacking with Phoenix Feather (+10%) and Holly (+25%) for +50% total counter strength.',
+    note: 'Adds a +15% Stupefy counter bonus (requires Experimental Perfect Protego), stacking with Phoenix Feather (+10%) and Holly (+25%) for +50% total counter strength.',
   },
   {
     key: 'yew+phoenix',
@@ -342,8 +549,11 @@ export const COMBOS: ComboEntry[] = [
     label: 'Yew + Phoenix Feather',
     spellDmg: 0.1,
     ancientDmg: 0,
-    retainedBonuses: [{ label: 'Dark Arts', value: 0.15 }],
-    note: 'Adds an active +10% Spell Damage bonus on top of Yew (+11%) and Phoenix Feather (+10%).',
+    darkArts: 0.15,
+    retainedBonuses: [
+      { label: 'Dark Arts Dmg & Imperius Duration', value: 0.15, active: true },
+    ],
+    note: 'Adds +10% Spell Damage plus an active +15% Dark Arts bonus (boosting Crucio, Imperius, and Avada Kedavra damage and Imperius duration by +27% total alongside Yew).',
   },
   {
     key: 'vine+dragon',
@@ -357,6 +567,7 @@ export const COMBOS: ComboEntry[] = [
       { label: 'Charm Cooldown', value: -0.15 },
       { label: 'Combo Damage', value: 0.1 },
     ],
+    note: 'Benefits from Vine’s active +15% Control spell duration bonus (Arresto Momentum, Glacius, Levioso, Transformation).',
   },
   {
     key: 'willow+unicorn',
@@ -400,7 +611,7 @@ export const COMBOS: ComboEntry[] = [
     spellDmg: 0.18,
     ancientDmg: 0.15,
     retainedBonuses: [],
-    note: 'Only used if you turn off the True Elder Wand option. Otherwise the Deathly Hallow override takes over.',
+    note: 'Fallback vanilla pairing if you disable USE_TRUE_ELDER_STATS_FOR_ELDER_DRAGON. Elder + Thestral Tail Hair always uses True Elder Wand stats.',
   },
 ];
 
@@ -411,7 +622,7 @@ export const TRUE_ELDER_WAND = {
   ancientGain: 0.4,
   cooldown: -0.25,
   protego: 0.25,
-  note: 'Because Hogwarts Legacy does not include Thestral Tail Hair in Ollivanders, equipping Elder Wood + Dragon Heartstring automatically grants True Elder Wand stats by default.',
+  note: 'Supports two recipes: (1) Custom Canon Recipe — Elder Wood + Thestral Tail Hair (via the optional Character Editor mod, always active), or (2) Vanilla Recipe — Elder Wood + Dragon Heartstring (active when True Elder Wand Mode is On).',
 };
 
 export const CANON_WAND_BUILDS: CanonWandBuild[] = [
@@ -455,7 +666,7 @@ export const CANON_WAND_BUILDS: CanonWandBuild[] = [
     lengthDisplay: '12.25"',
     flexDisplay: 'Springy',
     availability: 'Full Ollivanders Match',
-    note: 'Fast-cycling defensive build with Ash’s active +10% Perfect Protego Stupefy counter bonus.',
+    note: 'Fast-cycling defensive build with +15% Defense from Unicorn Hair and Ash’s +10% Stupefy counter (when Experimental Perfect Protego is enabled).',
     calcBuild: {
       woodKey: 'ash',
       coreKey: 'unicorn',
@@ -471,7 +682,7 @@ export const CANON_WAND_BUILDS: CanonWandBuild[] = [
     lengthDisplay: '13"',
     flexDisplay: 'Reasonably Pliant',
     availability: 'Full Ollivanders Match',
-    note: 'Long-length Cherry + Unicorn Hair build balancing +22% Spell Damage with 15% faster cooldowns.',
+    note: 'Long-length Cherry + Unicorn Hair build balancing +22% Spell Damage, 15% faster cooldowns, and +15% Defense.',
     calcBuild: {
       woodKey: 'cherry',
       coreKey: 'unicorn',
@@ -573,8 +784,18 @@ export const CALCULATOR_PRESETS: CalculatorPreset[] = [
     useTrueElder: true,
   },
   {
+    id: 'true-elder-thestral',
+    label: 'True Elder Wand (Canon Thestral)',
+    desc: '14.5" Elder · Thestral Tail Hair (Custom Core)',
+    woodKey: 'elder',
+    coreKey: 'thestral',
+    lengthInches: 14.5,
+    flexibility: 'Unyielding',
+    useTrueElder: true,
+  },
+  {
     id: 'true-elder',
-    label: 'True Elder Wand',
+    label: 'True Elder Wand (Vanilla Dragon)',
     desc: '14.5" Elder · Dragon Heartstring (Hallow Mode)',
     woodKey: 'elder',
     coreKey: 'dragon',
@@ -698,48 +919,88 @@ export const FLEXIBILITY_RULES = [
 
 export const MOD_SETTINGS: ModSettingEntry[] = [
   {
-    title: 'True Elder Wand Mode',
+    title: 'True Elder Wand Mode (Vanilla Recipe)',
     settingName: 'USE_TRUE_ELDER_STATS_FOR_ELDER_DRAGON',
     defaultValue: 'On (true)',
     description:
-      'Grants the full +50% Spell Damage, -25% Cooldown, and +25% Perfect Protego Stupefy Counter stats whenever you equip Elder wood with a Dragon Heartstring core. Turn this off if you prefer the balanced Elder + Dragon combo instead.',
+      'Grants Deathly Hallow stats (+50% Spell Damage, -25% Cooldown) when pairing Elder wood with vanilla Dragon Heartstring. Note: Elder + Thestral Tail Hair always triggers True Elder Wand stats even when this is Off.',
+  },
+  {
+    title: 'White River Force Affinity',
+    settingName: 'ENABLE_WHITE_RIVER_FORCE_AFFINITY',
+    defaultValue: 'On (true)',
+    description:
+      'Applies the 1.35x (+35%) launch impulse multiplier to Depulso and Descendo when using a White River Monster Spine core. Turn Off for vanilla knockback comparison while keeping base core stats.',
+  },
+  {
+    title: 'Experimental Perfect Protego',
+    settingName: 'EXPERIMENTAL_PERFECT_PROTEGO',
+    defaultValue: 'Off (false)',
+    description:
+      'Opt-in toggle for Perfect Protego Stupefy Counter hooks (Phoenix Feather, Ash, Blackthorn, Holly, Rowan, Harry Potter, True Elder Wand, and custom Protego cores). Disabled by default due to native impact hook stability.',
   },
   {
     title: '100x Test Mode',
     settingName: 'EXTREME_TEST_MODE',
     defaultValue: 'Off (false)',
     description:
-      'A quick testing toggle that multiplies your spell damage by 100x and disables Ebony/Fir spell affinities so you can instantly verify in combat that the mod is active. Keep this off for normal play.',
+      'Multiplies spell damage by 100x and bypasses defense and spell affinities so you can quickly confirm the mod is running in combat. Keep Off for normal play.',
   },
   {
     title: '90% Cooldown Debug Mode',
     settingName: 'DEBUG_COOLDOWN_90_PERCENT',
     defaultValue: 'Off (false)',
     description:
-      'Forces shared spell cooldowns to run at 10% of their normal duration (90% faster recharge) for quick cooldown testing. Keep this off for normal play.',
+      'Forces shared spell cooldowns to run at 10% of normal duration (90% faster recharge) for quick cooldown testing. Keep Off for normal play.',
+  },
+  {
+    title: 'Spell Affinities Debug Multiplier',
+    settingName: 'DEBUG_SPELL_AFFINITIES',
+    defaultValue: 'Off (false)',
+    description:
+      'Multiplies the four custom core spell damage and duration affinities (Thunderbird, Jackalope, Rougarou, Basilisk) by 10x for easy visual testing.',
+  },
+  {
+    title: 'White River Impulse Debug Mode',
+    settingName: 'DEBUG_WHITE_RIVER_AFFINITY',
+    defaultValue: 'Off (false)',
+    description:
+      'Multiplies Depulso and Descendo impulse by 10x and doubles the native launch velocity cap (2x) when testing White River Monster Spine knockback.',
+  },
+  {
+    title: 'Detailed Load Trace Log',
+    settingName: 'DETAILED_LOAD_TRACE',
+    defaultValue: 'Off (false)',
+    description:
+      'Writes detailed UTC startup and hook breadcrumbs to %LOCALAPPDATA%/CanonWandStats-load-trace.log for troubleshooting load crashes.',
   },
 ];
 
 export const PLAYER_FAQS: FaqEntry[] = [
   {
-    question: 'Which wand stats affect gameplay right now?',
+    question: 'Do I need the Character Editor mod to use Canon Wand Stats?',
     answer:
-      'Four combat systems apply automatically: (1) Spell Damage multipliers from core, wood, length, flexibility, and active pairings; (2) Shared Spell Cooldown speed; (3) Perfect Protego Stupefy Counter damage and stun duration from Phoenix Feather, Ash, Blackthorn, Holly, Rowan, the Harry Potter pairing, and the True Elder Wand; and (4) Spell Affinities for Ebony (+8% Confringo & Diffindo damage) and Fir (+10% Transformation duration). Other entries like Ancient Magic Gain, Defense, Healing, and Dark Arts remain in the mod tables for future updates.',
+      'No. The Character Editor mod is completely optional. Without it, all 3 vanilla Ollivanders cores, 38 woods, length/flexibility tuning, active affinities, and the Vanilla True Elder Wand recipe (Elder + Dragon Heartstring) work out of the box. Install the Character Editor mod (F5 menu) only if you want to equip the 20 extra custom wand cores like Thestral Tail Hair or Thunderbird Tail Feather.',
   },
   {
-    question: 'How do Perfect Protego Stupefy counters work?',
+    question: 'How do the two True Elder Wand recipes work?',
     answer:
-      'Landing a Perfect Protego deflection arms a 4-second window that scales your next Stupefy counter-attack damage and stun duration by your combined Protego, Stupefy, and Protego Counter bonuses. Harry Potter’s wand (Holly + Phoenix Feather) reaches +50% total counter strength.',
+      'You can trigger True Elder Wand stats (+50% Spell Damage, -25% Cooldowns) in two ways: (1) Vanilla Recipe — equip Elder wood + Dragon Heartstring while USE_TRUE_ELDER_STATS_FOR_ELDER_DRAGON is On; or (2) Canon Custom Recipe — equip Elder wood + Thestral Tail Hair using the optional Character Editor mod, which always activates True Elder Wand stats regardless of that setting.',
+  },
+  {
+    question: 'Which wand stats affect gameplay right now?',
+    answer:
+      'Five main combat systems run automatically by default: (1) Spell Damage multipliers from core, wood, length, flexibility, and active pairings; (2) Shared Spell Cooldown speed; (3) Player Defense stat scaling (Unicorn Hair +15%, Elder -10%, Bone +6%); (4) Dark Arts scaling for Crucio/Imperius/Avada Kedavra damage and Imperius duration (Yew +12%, Voldemort +15%); and (5) Spell Affinities & Control Durations—Vine (+15% Arresto Momentum, Glacius, Levioso, Transformation duration), Ebony (+8% Confringo & Diffindo damage), Fir (+10% Transformation duration), plus optional custom core affinities (White River Monster Spine 1.35x Depulso/Descendo impulse, Thunderbird +15% Transformation, Basilisk +12% Crucio, Jackalope +10% Levioso/Arresto, Rougarou +15% Imperius). Perfect Protego Stupefy counters are available behind the opt-in EXPERIMENTAL_PERFECT_PROTEGO toggle (Off by default).',
+  },
+  {
+    question: 'How do custom wand cores save in the Character Editor?',
+    answer:
+      'When you press F5 to open the Character Editor and pick one of the 20 custom cores on the wand page, the mod saves your choice per character name in %LOCALAPPDATA%/CanonWandStats-cores.tsv so your custom core persists across saves and restarts.',
   },
   {
     question: 'Does the mod work with my existing save file?',
     answer:
-      'Yes. As soon as you load into the world, the mod reads the wand currently saved on your character and applies your stats automatically—even if you picked your wand at Ollivanders long ago.',
-  },
-  {
-    question: 'What happens if I change my wand or start a new character?',
-    answer:
-      'Your stats update automatically whenever your wand choice changes or when you load into a new area. You do not need to restart the game.',
+      'Yes. As soon as you load into the world, the mod reads the wand currently saved on your character (and any saved custom core preference) and applies your stats automatically—even if you picked your wand at Ollivanders long ago.',
   },
   {
     question: 'Does faster cooldown stack with talents and gear?',
@@ -749,12 +1010,13 @@ export const PLAYER_FAQS: FaqEntry[] = [
   {
     question: 'Which wand build has the highest spell damage?',
     answer:
-      'With True Elder Wand Mode enabled, Elder + Dragon Heartstring gives a flat 1.50x (+50%) Spell Damage, 25% faster cooldowns, and +25% Perfect Protego Stupefy counters. Without the Elder Wand override, Yew + Phoenix Feather (Lord Voldemort pairing) with a 13"+ length and Rigid flexibility reaches 1.42x (+42%) Spell Damage, while Elder + Dragon (Standard Pairing) with a 13"+ Rigid wand reaches 1.56x (+56%).',
+      'With True Elder Wand stats active (Elder + Dragon Heartstring by default, or Elder + Thestral Tail Hair), you get a flat 1.50x (+50%) Spell Damage and 25% faster cooldowns. Among non-override builds, Yew + Phoenix Feather (Lord Voldemort pairing) with a 13"+ Rigid wand reaches 1.42x (+42%) general Spell Damage plus +27% Dark Arts damage, Thunderbird Tail Feather + Elder (13"+ Rigid) reaches 1.43x (+43%), and Elder + Dragon (Standard Pairing with True Elder override Off) reaches 1.56x (+56%).',
   },
 ];
 
 export interface ComputedWandResult {
   isTrueElderOverride: boolean;
+  isCustomCore: boolean;
   spellDmgMult: number;
   cooldownMult: number;
   cooldownRateScale: number;
@@ -762,8 +1024,13 @@ export interface ComputedWandResult {
   defenseMult: number;
   protegoMult: number;
   perfectCounterBonus: number;
+  darkArtsBonus: number;
+  controlDurationBonus: number;
   ebonyAffinityBonus: number;
   firAffinityBonus: number;
+  whiteRiverForceMult: number;
+  crucioDamageBonus: number;
+  coreSpellDurationMap: { spell: string; value: number }[];
   summary: string;
   matchedCombo: ComboEntry | null;
   lengthRuleLabel: string;
@@ -776,38 +1043,59 @@ export interface ComputedWandResult {
   }[];
 }
 
+export function isVanillaCoreKey(coreKey: CoreKey): coreKey is VanillaCoreKey {
+  return coreKey === 'dragon' || coreKey === 'phoenix' || coreKey === 'unicorn';
+}
+
 export function computeWandStats(
   woodKey: string,
-  coreKey: 'dragon' | 'phoenix' | 'unicorn',
+  coreKey: CoreKey,
   lengthInches: number,
   flexStr: string,
-  useTrueElderForElderDragon: boolean
+  useTrueElderForElderDragon: boolean,
+  enableExperimentalProtego = false
 ): ComputedWandResult {
-  const core = CORES.find((c) => c.key === coreKey)!;
+  const vanillaCore = CORES.find((c) => c.key === coreKey);
+  const editorCore = EDITOR_CORES.find((c) => c.key === coreKey);
+  const coreName = vanillaCore?.name ?? editorCore?.name ?? coreKey;
   const wood = WOODS.find((w) => w.key === woodKey)!;
-  const comboKey = `${wood.key}+${core.key}`;
+  const comboKey = `${wood.key}+${coreKey}`;
   const combo = COMBOS.find((c) => c.key === comboKey) ?? null;
 
-  if (useTrueElderForElderDragon && wood.key === 'elder' && core.key === 'dragon') {
+  const isTrueElder =
+    wood.key === 'elder' &&
+    (coreKey === 'thestral' || (useTrueElderForElderDragon && coreKey === 'dragon'));
+
+  if (isTrueElder) {
     const cooldownMult = 1.0 + TRUE_ELDER_WAND.cooldown;
+    const protegoMult = 1.0 + TRUE_ELDER_WAND.protego;
     return {
       isTrueElderOverride: true,
+      isCustomCore: Boolean(editorCore),
       spellDmgMult: 1.0 + TRUE_ELDER_WAND.spellDmg,
       cooldownMult,
       cooldownRateScale: 1.0 / cooldownMult,
       ancientDmgMult: 1.0 + TRUE_ELDER_WAND.ancientDmg,
       defenseMult: 1.0,
-      protegoMult: 1.0 + TRUE_ELDER_WAND.protego,
-      perfectCounterBonus: TRUE_ELDER_WAND.protego,
+      protegoMult,
+      perfectCounterBonus: enableExperimentalProtego ? TRUE_ELDER_WAND.protego : 0,
+      darkArtsBonus: 0,
+      controlDurationBonus: 0,
       ebonyAffinityBonus: 0,
       firAffinityBonus: 0,
+      whiteRiverForceMult: 1.0,
+      crucioDamageBonus: 0,
+      coreSpellDurationMap: [],
       summary: TRUE_ELDER_WAND.label,
       matchedCombo: combo,
       lengthRuleLabel: 'Replaced by True Elder Wand',
       flexRuleLabel: 'Replaced by True Elder Wand',
       breakdown: [
         {
-          source: 'True Elder Wand (Deathly Hallow)',
+          source:
+            coreKey === 'thestral'
+              ? 'True Elder Wand (Elder + Thestral Tail Hair)'
+              : 'True Elder Wand (Elder + Dragon Heartstring)',
           spellDmg: TRUE_ELDER_WAND.spellDmg,
           cooldown: TRUE_ELDER_WAND.cooldown,
           note: 'Overrides individual wood, core, length, and flexibility stats',
@@ -824,15 +1112,21 @@ export function computeWandStats(
 
   const breakdown: ComputedWandResult['breakdown'] = [];
 
-  spellDmgMult += core.spellDmg;
-  ancientDmgMult += core.ancientDmg;
-  cooldownMult += core.cooldown;
-  defenseMult += core.defense;
-  protegoMult += core.protego;
+  const coreSpellDmg = vanillaCore?.spellDmg ?? editorCore?.spellDmg ?? 0;
+  const coreAncientDmg = vanillaCore?.ancientDmg ?? 0;
+  const coreCooldown = vanillaCore?.cooldown ?? editorCore?.cooldown ?? 0;
+  const coreDefense = vanillaCore?.defense ?? editorCore?.defense ?? 0;
+  const coreProtego = vanillaCore?.protego ?? editorCore?.protego ?? 0;
+
+  spellDmgMult += coreSpellDmg;
+  ancientDmgMult += coreAncientDmg;
+  cooldownMult += coreCooldown;
+  defenseMult += coreDefense;
+  protegoMult += coreProtego;
   breakdown.push({
-    source: `Core: ${core.name}`,
-    spellDmg: core.spellDmg,
-    cooldown: core.cooldown,
+    source: `${editorCore ? 'Custom Core' : 'Core'}: ${coreName}`,
+    spellDmg: coreSpellDmg,
+    cooldown: coreCooldown,
   });
 
   spellDmgMult += wood.spellDmg;
@@ -858,7 +1152,7 @@ export function computeWandStats(
         source: `Pairing: ${combo.character}`,
         spellDmg: 0,
         cooldown: 0,
-        note: 'Grants specialty trait flavor bonuses',
+        note: 'Grants specialty pairing bonuses',
       });
     }
   }
@@ -930,21 +1224,30 @@ export function computeWandStats(
   const woodProtegoCounter = wood.specialties.find((s) => s.key === 'protegoCounter')?.value ?? 0;
   const ebonyAffinityBonus = wood.specialties.find((s) => s.key === 'affinityDamage')?.value ?? 0;
   const firAffinityBonus = wood.specialties.find((s) => s.key === 'affinityDuration')?.value ?? 0;
-  const perfectCounterBonus =
+  const woodDarkArts = wood.specialties.find((s) => s.key === 'darkArts')?.value ?? 0;
+  const controlDurationBonus = wood.specialties.find((s) => s.key === 'controlForce')?.value ?? 0;
+
+  const rawPerfectCounterBonus =
     protegoMult - 1 + woodStupefy + (combo?.stupefy ?? 0) + woodProtegoCounter;
 
   return {
     isTrueElderOverride: false,
+    isCustomCore: Boolean(editorCore),
     spellDmgMult,
     cooldownMult,
     cooldownRateScale: 1.0 / cooldownMult,
     ancientDmgMult,
     defenseMult,
     protegoMult,
-    perfectCounterBonus,
+    perfectCounterBonus: enableExperimentalProtego ? rawPerfectCounterBonus : 0,
+    darkArtsBonus: woodDarkArts + (combo?.darkArts ?? 0),
+    controlDurationBonus,
     ebonyAffinityBonus,
     firAffinityBonus,
-    summary: combo ? `${combo.character} (${combo.label})` : `${wood.name} + ${core.name}`,
+    whiteRiverForceMult: editorCore?.whiteRiverForce ? 1.35 : 1.0,
+    crucioDamageBonus: editorCore?.crucioDamage ?? 0,
+    coreSpellDurationMap: editorCore?.spellDuration ?? [],
+    summary: combo ? `${combo.character} (${combo.label})` : `${wood.name} + ${coreName}`,
     matchedCombo: combo,
     lengthRuleLabel,
     flexRuleLabel,

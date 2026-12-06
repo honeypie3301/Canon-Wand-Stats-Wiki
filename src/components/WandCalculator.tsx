@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import {
   CALCULATOR_PRESETS,
   CORES,
+  CoreKey,
+  EDITOR_CORES,
   FLEXIBILITY_OPTIONS,
   LENGTH_OPTIONS,
   WOODS,
@@ -13,10 +15,11 @@ import { CustomSelect, CustomSelectOption } from './CustomSelect';
 
 export function WandCalculator() {
   const [woodKey, setWoodKey] = useState<string>('holly');
-  const [coreKey, setCoreKey] = useState<'dragon' | 'phoenix' | 'unicorn'>('phoenix');
+  const [coreKey, setCoreKey] = useState<CoreKey>('phoenix');
   const [lengthInches, setLengthInches] = useState<number>(11);
   const [flexibility, setFlexibility] = useState<string>('Supple');
   const [useTrueElder, setUseTrueElder] = useState<boolean>(true);
+  const [experimentalProtego, setExperimentalProtego] = useState<boolean>(false);
 
   const woodOptions = useMemo<CustomSelectOption<string>[]>(
     () =>
@@ -32,13 +35,36 @@ export function WandCalculator() {
     []
   );
 
-  const coreOptions = useMemo<CustomSelectOption<'dragon' | 'phoenix' | 'unicorn'>[]>(
-    () =>
-      CORES.map((c) => ({
+  const coreOptions = useMemo<CustomSelectOption<CoreKey>[]>(
+    () => [
+      ...CORES.map((c) => ({
         value: c.key,
         label: c.name,
-        desc: `${formatPct(c.spellDmg)} Spell Dmg · ${formatPct(c.cooldown)} Cooldown`,
+        desc: `Vanilla · ${formatPct(c.spellDmg)} Spell Dmg · ${formatPct(c.cooldown)} Cooldown${
+          c.defense ? ` · ${formatPct(c.defense)} Defense` : ''
+        }`,
       })),
+      ...EDITOR_CORES.map((c) => {
+        const parts = [
+          'Optional Editor Core',
+          `${formatPct(c.spellDmg)} Spell Dmg`,
+          `${formatPct(c.cooldown)} Cooldown`,
+        ];
+        if (c.defense) parts.push(`${formatPct(c.defense)} Defense`);
+        if (c.crucioDamage) parts.push(`${formatPct(c.crucioDamage)} Crucio`);
+        if (c.whiteRiverForce) parts.push('1.35x Depulso/Descendo');
+        if (c.spellDuration) {
+          for (const sd of c.spellDuration) {
+            parts.push(`${formatPct(sd.value)} ${sd.spell}`);
+          }
+        }
+        return {
+          value: c.key,
+          label: `${c.name} (Editor)`,
+          desc: parts.join(' · '),
+        };
+      }),
+    ],
     []
   );
 
@@ -77,12 +103,20 @@ export function WandCalculator() {
   );
 
   const result = useMemo(
-    () => computeWandStats(woodKey, coreKey, lengthInches, flexibility, useTrueElder),
-    [woodKey, coreKey, lengthInches, flexibility, useTrueElder]
+    () =>
+      computeWandStats(
+        woodKey,
+        coreKey,
+        lengthInches,
+        flexibility,
+        useTrueElder,
+        experimentalProtego
+      ),
+    [woodKey, coreKey, lengthInches, flexibility, useTrueElder, experimentalProtego]
   );
 
   const selectedWood = WOODS.find((w) => w.key === woodKey)!;
-  const selectedCore = CORES.find((c) => c.key === coreKey)!;
+  const selectedVanillaCore = CORES.find((c) => c.key === coreKey);
 
   const presetOptions = useMemo<CustomSelectOption<string>[]>(
     () => [
@@ -128,7 +162,25 @@ export function WandCalculator() {
     setLengthInches(11);
     setFlexibility('Supple');
     setUseTrueElder(true);
+    setExperimentalProtego(false);
   };
+
+  const hasActiveSpecialties =
+    result.defenseMult !== 1 ||
+    result.darkArtsBonus > 0 ||
+    result.controlDurationBonus > 0 ||
+    result.ebonyAffinityBonus > 0 ||
+    result.firAffinityBonus > 0 ||
+    result.whiteRiverForceMult > 1 ||
+    result.crucioDamageBonus > 0 ||
+    result.coreSpellDurationMap.length > 0 ||
+    result.perfectCounterBonus !== 0;
+
+  const hasTableOnlyStats =
+    result.isTrueElderOverride ||
+    selectedWood.specialties.some((s) => !s.active && !s.experimental) ||
+    Boolean(result.matchedCombo?.retainedBonuses.some((b) => !b.active && !b.experimental)) ||
+    Boolean(selectedVanillaCore && (selectedVanillaCore.ancientDmg > 0 || selectedVanillaCore.ancientGain > 0));
 
   return (
     <section aria-labelledby="calc-heading" className="space-y-8">
@@ -145,8 +197,8 @@ export function WandCalculator() {
             Wand Stat Builder
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
-            Choose your wand wood, core, length, and flexibility to preview the exact combat
-            multipliers applied in Hogwarts Legacy.
+            Choose any Ollivanders wood and vanilla or optional Character Editor core to preview the
+            exact multipliers applied in Hogwarts Legacy.
           </p>
         </div>
 
@@ -201,33 +253,69 @@ export function WandCalculator() {
             />
           </div>
 
-          <div className="flex items-start justify-between gap-4 border-t border-line-soft pt-4">
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium text-ink">True Elder Wand Override</p>
-              <p className="text-xs leading-relaxed text-ink-subtle">
-                On by default. Grants Deathly Hallow stats when Elder wood is paired with Dragon
-                Heartstring.
-              </p>
+          <div className="space-y-4 border-t border-line-soft pt-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-ink">
+                  True Elder Wand Mode (Vanilla Dragon Recipe)
+                </p>
+                <p className="text-xs leading-relaxed text-ink-subtle">
+                  On by default. Grants Deathly Hallow stats for Elder + Dragon Heartstring. Elder +
+                  Thestral Tail Hair always enables True Elder stats.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={useTrueElder}
+                onClick={() => setUseTrueElder((v) => !v)}
+                className={`min-h-[40px] shrink-0 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  useTrueElder
+                    ? 'border-accent-border bg-accent-soft text-accent-text'
+                    : 'border-line bg-canvas text-ink-muted hover:text-ink'
+                }`}
+              >
+                {useTrueElder ? 'Enabled' : 'Disabled'}
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={useTrueElder}
-              onClick={() => setUseTrueElder((v) => !v)}
-              className={`min-h-[40px] shrink-0 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                useTrueElder
-                  ? 'border-accent-border bg-accent-soft text-accent-text'
-                  : 'border-line bg-canvas text-ink-muted hover:text-ink'
-              }`}
-            >
-              {useTrueElder ? 'Enabled' : 'Disabled'}
-            </button>
+
+            <div className="flex items-start justify-between gap-4 border-t border-line-soft pt-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-ink">
+                  Experimental Perfect Protego
+                </p>
+                <p className="text-xs leading-relaxed text-ink-subtle">
+                  Off by default in mod config (EXPERIMENTAL_PERFECT_PROTEGO = false). Enable to
+                  preview Stupefy counter bonuses.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={experimentalProtego}
+                onClick={() => setExperimentalProtego((v) => !v)}
+                className={`min-h-[40px] shrink-0 rounded-lg border px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  experimentalProtego
+                    ? 'border-accent-border bg-accent-soft text-accent-text'
+                    : 'border-line bg-canvas text-ink-muted hover:text-ink'
+                }`}
+              >
+                {experimentalProtego ? 'Enabled' : 'Off (Default)'}
+              </button>
+            </div>
           </div>
         </div>
 
         <div className="space-y-5 rounded-xl border border-line bg-surface p-5 sm:p-6 xl:col-span-5">
           <div className="space-y-1 border-b border-line-soft pb-4">
-            <p className="text-xs font-medium text-ink-subtle">Active Combat Profile</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-ink-subtle">Active Combat Profile</p>
+              {result.isCustomCore && (
+                <span className="font-mono-tabular text-[11px] font-medium text-accent">
+                  Optional Character Editor Core
+                </span>
+              )}
+            </div>
             <p className="text-base font-semibold text-accent-text">{result.summary}</p>
           </div>
 
@@ -273,15 +361,23 @@ export function WandCalculator() {
             </ul>
           </div>
 
-          {(result.perfectCounterBonus > 0 ||
-            result.ebonyAffinityBonus > 0 ||
-            result.firAffinityBonus > 0) && (
+          {hasActiveSpecialties && (
             <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
               <p className="font-semibold text-accent">Active Combat Specialties</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink">
-                {result.perfectCounterBonus > 0 && (
+                {result.defenseMult !== 1 && (
                   <span className="font-mono-tabular">
-                    Perfect Protego Stupefy {formatPct(result.perfectCounterBonus)}
+                    Defense {formatPct(result.defenseMult - 1)}
+                  </span>
+                )}
+                {result.darkArtsBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Dark Arts Dmg &amp; Imperius Duration {formatPct(result.darkArtsBonus)}
+                  </span>
+                )}
+                {result.controlDurationBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Control Spell Duration {formatPct(result.controlDurationBonus)}
                   </span>
                 )}
                 {result.ebonyAffinityBonus > 0 && (
@@ -294,20 +390,33 @@ export function WandCalculator() {
                     Transformation {formatPct(result.firAffinityBonus)} Duration
                   </span>
                 )}
+                {result.whiteRiverForceMult > 1 && (
+                  <span className="font-mono-tabular">
+                    Depulso &amp; Descendo {result.whiteRiverForceMult.toFixed(2)}x Impulse
+                  </span>
+                )}
+                {result.crucioDamageBonus > 0 && (
+                  <span className="font-mono-tabular">
+                    Crucio {formatPct(result.crucioDamageBonus)} Damage
+                  </span>
+                )}
+                {result.coreSpellDurationMap.map((sd) => (
+                  <span key={sd.spell} className="font-mono-tabular">
+                    {sd.spell} {formatPct(sd.value)} Duration
+                  </span>
+                ))}
+                {result.perfectCounterBonus !== 0 && (
+                  <span className="font-mono-tabular">
+                    Perfect Protego Stupefy {formatPct(result.perfectCounterBonus)} (Exp.)
+                  </span>
+                )}
               </div>
             </div>
           )}
 
-          {(result.isTrueElderOverride ||
-            selectedWood.specialties.some((s) => !s.active) ||
-            Boolean(result.matchedCombo?.retainedBonuses.some((b) => !b.active)) ||
-            selectedCore.ancientDmg > 0 ||
-            selectedCore.ancientGain > 0 ||
-            selectedCore.defense !== 0) && (
+          {hasTableOnlyStats && (
             <div className="space-y-2 border-t border-line-soft pt-4 text-xs">
-              <p className="font-semibold text-ink-muted">
-                Table-Only Stats (Upcoming)
-              </p>
+              <p className="font-semibold text-ink-muted">Table-Only Stats (Upcoming)</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-ink-muted">
                 {result.isTrueElderOverride ? (
                   <>
@@ -316,30 +425,25 @@ export function WandCalculator() {
                   </>
                 ) : (
                   <>
-                    {selectedCore.ancientDmg > 0 && (
+                    {selectedVanillaCore && selectedVanillaCore.ancientDmg > 0 && (
                       <span className="font-mono-tabular">
-                        Ancient Magic Dmg {formatPct(selectedCore.ancientDmg)}
+                        Ancient Magic Dmg {formatPct(selectedVanillaCore.ancientDmg)}
                       </span>
                     )}
-                    {selectedCore.ancientGain > 0 && (
+                    {selectedVanillaCore && selectedVanillaCore.ancientGain > 0 && (
                       <span className="font-mono-tabular">
-                        Ancient Magic Gain {formatPct(selectedCore.ancientGain)}
-                      </span>
-                    )}
-                    {selectedCore.defense !== 0 && (
-                      <span className="font-mono-tabular">
-                        Defense {formatPct(selectedCore.defense)}
+                        Ancient Magic Gain {formatPct(selectedVanillaCore.ancientGain)}
                       </span>
                     )}
                     {selectedWood.specialties
-                      .filter((s) => !s.active)
+                      .filter((s) => !s.active && !s.experimental)
                       .map((s) => (
                         <span key={s.key} className="font-mono-tabular">
                           {s.label} {formatPct(s.value)}
                         </span>
                       ))}
                     {result.matchedCombo?.retainedBonuses
-                      .filter((b) => !b.active)
+                      .filter((b) => !b.active && !b.experimental)
                       .map((b) => (
                         <span key={b.label} className="font-mono-tabular text-accent">
                           {b.label} {formatPct(b.value)}

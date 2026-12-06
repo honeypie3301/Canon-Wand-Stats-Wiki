@@ -35,6 +35,7 @@ import {
   COMBOS,
   CORES,
   CategoryId,
+  EDITOR_CORES,
   FLEXIBILITY_RULES,
   LENGTH_RULES,
   MOD_INFO,
@@ -261,6 +262,29 @@ function WikiShell() {
       });
     }
 
+    for (const core of EDITOR_CORES) {
+      const extras: string[] = [];
+      if (core.defense) extras.push(`Defense ${formatPct(core.defense)}`);
+      if (core.crucioDamage) extras.push(`Crucio ${formatPct(core.crucioDamage)}`);
+      if (core.whiteRiverForce) extras.push('1.35x Depulso & Descendo Impulse');
+      if (core.spellDuration) {
+        for (const sd of core.spellDuration) {
+          extras.push(`${sd.spell} Duration ${formatPct(sd.value)}`);
+        }
+      }
+      if (core.protego) extras.push(`Protego ${formatPct(core.protego)} (Experimental)`);
+      items.push({
+        id: `editor-core-${core.key}`,
+        categoryId: 'cores',
+        categoryLabel: 'Wand Cores',
+        title: core.name,
+        meta: `Optional Character Editor Core · ${formatPct(core.spellDmg)} Spell Dmg · ${formatPct(core.cooldown)} Cooldown${
+          extras.length > 0 ? ` · ${extras.join(' · ')}` : ''
+        }`,
+        summary: core.note || 'Optional Character Editor wand core.',
+      });
+    }
+
     for (const wood of WOODS) {
       const specs = wood.specialties.map((s) => `${s.label} ${formatPct(s.value)}`).join(' · ');
       items.push({
@@ -278,7 +302,7 @@ function WikiShell() {
       categoryId: 'combos',
       categoryLabel: 'Iconic Pairings',
       title: TRUE_ELDER_WAND.label,
-      meta: `Elder + Dragon Heartstring · ${formatPct(TRUE_ELDER_WAND.spellDmg)} Spell Dmg · ${formatPct(TRUE_ELDER_WAND.cooldown)} Cooldown`,
+      meta: `Elder + Thestral Tail Hair or Elder + Dragon Heartstring · ${formatPct(TRUE_ELDER_WAND.spellDmg)} Spell Dmg · ${formatPct(TRUE_ELDER_WAND.cooldown)} Cooldown`,
       summary: TRUE_ELDER_WAND.note,
     });
 
