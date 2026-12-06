@@ -997,12 +997,12 @@ export default function StatsModal({
                   />
                 </div>
 
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted select-none">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-ink-muted select-none transition-colors hover:text-ink">
                   <input
                     type="checkbox"
                     checked={reloadSelfOnPush}
                     onChange={(e) => setReloadSelfOnPush(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line accent-[var(--ui-accent)]"
+                    className="h-4 w-4 shrink-0"
                   />
                   <span>Also reload this tab</span>
                 </label>

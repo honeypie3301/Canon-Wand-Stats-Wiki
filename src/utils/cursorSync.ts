@@ -1185,6 +1185,7 @@ export function useStealthInspection(): [boolean, (stealth: boolean) => void] {
   const [stealth, setStealth] = useState<boolean>(stealthInspection);
   useEffect(() => {
     stealthListeners.add(setStealth);
+    setStealth(stealthInspection);
     const onStorage = (e: StorageEvent) => {
       if (e.key === LOCAL_STEALTH_STORAGE_KEY) {
         stealthInspection = e.newValue === 'true';
@@ -1197,7 +1198,7 @@ export function useStealthInspection(): [boolean, (stealth: boolean) => void] {
       window.removeEventListener('storage', onStorage);
     };
   }, []);
-  return [stealth, setStealth];
+  return [stealth, setStealthInspection];
 }
 
 export function useRemoteCursors(): RemoteCursorData[] {
