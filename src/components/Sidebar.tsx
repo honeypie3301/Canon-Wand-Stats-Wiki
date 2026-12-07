@@ -8,6 +8,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   pageOccupancy?: Record<string, number>;
   isTelemetryUnlocked?: boolean;
+  onOpenStats?: () => void;
 }
 
 export function Sidebar({
@@ -17,6 +18,7 @@ export function Sidebar({
   onCloseMobile,
   pageOccupancy,
   isTelemetryUnlocked = false,
+  onOpenStats,
 }: SidebarProps) {
   const handleSelect = (id: CategoryId) => {
     onSelectCategory(id);
@@ -84,9 +86,16 @@ export function Sidebar({
 
       <div className="border-t border-line-soft pt-4 text-xs text-ink-subtle">
         <p className="font-medium text-ink-muted">{MOD_INFO.name}</p>
-        <p className="mt-1">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            onOpenStats?.();
+          }}
+          className="mt-1 block py-1 text-left text-ink-subtle transition-colors hover:text-ink-muted focus:outline-none"
+        >
           {MOD_INFO.game} Mod · v{MOD_INFO.version}
-        </p>
+        </button>
       </div>
     </div>
   );

@@ -49,11 +49,11 @@ export function ThemeToggle() {
         aria-haspopup="listbox"
         aria-label={`House theme: ${activeMeta.label}. Open house theme switcher`}
         title={`House Theme: ${activeMeta.label}`}
-        className="flex min-h-[40px] items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-2 text-xs font-medium text-ink whitespace-nowrap transition-colors duration-150 hover:border-accent/60 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3"
+        className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-medium text-ink whitespace-nowrap transition-colors duration-150 hover:border-accent/60 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-h-[40px] sm:gap-2 sm:px-3 sm:py-2"
       >
         <span
           aria-hidden="true"
-          className="inline-flex h-3.5 w-3.5 shrink-0 overflow-hidden rounded-xs border border-line"
+          className="hidden h-3.5 w-3.5 shrink-0 overflow-hidden rounded-xs border border-line sm:inline-flex"
         >
           <span className="h-full w-1/2" style={{ backgroundColor: activeMeta.swatchBg }} />
           <span className="h-full w-1/2" style={{ backgroundColor: activeMeta.swatchAccent }} />

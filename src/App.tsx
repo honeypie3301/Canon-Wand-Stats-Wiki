@@ -239,6 +239,9 @@ function WikiShell() {
       if (e.key === '/' && !isInput) {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setStatsOpen((v) => !v);
       } else if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
         setSearchQuery('');
         searchInputRef.current?.blur();
@@ -422,25 +425,25 @@ function WikiShell() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="sticky top-0 z-40 border-b border-line-soft bg-canvas/95">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2.5 px-3 sm:gap-5 sm:px-6">
-          <div className="flex min-w-0 shrink-0 items-center gap-2">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-3 py-2.5 md:h-16 md:flex-nowrap md:gap-5 md:px-6 md:py-0">
+          <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none md:shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open category menu"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted transition-colors duration-150 hover:border-accent/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted transition-colors duration-150 hover:border-accent/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-11 sm:w-11 lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
 
-            <span className="font-display inline-flex items-baseline truncate text-left text-sm font-bold tracking-tight text-ink whitespace-nowrap sm:text-lg">
+            <span className="font-display inline-flex min-w-0 items-baseline truncate text-left text-sm font-bold tracking-tight text-ink whitespace-nowrap sm:text-lg">
               {MOD_INFO.name.startsWith('C') && (
                 <button
                   id="secret-c-button"
                   type="button"
                   onClick={() => setStatsOpen(true)}
                   aria-label="C"
-                  className="m-0 inline border-0 bg-transparent p-0 font-bold tracking-tight text-inherit focus:outline-none"
+                  className="m-0 -ml-1 inline-flex items-center border-0 bg-transparent py-1 pr-0.5 pl-1 font-bold tracking-tight text-inherit focus:outline-none"
                 >
                   C
                 </button>
@@ -449,14 +452,14 @@ function WikiShell() {
                 type="button"
                 aria-label="Canon Wand Stats Overview"
                 onClick={() => handleSelectCategory('overview')}
-                className="m-0 inline border-0 bg-transparent p-0 font-bold tracking-tight text-inherit transition-colors duration-150 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="m-0 inline min-w-0 truncate border-0 bg-transparent p-0 font-bold tracking-tight text-inherit transition-colors duration-150 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 {brandRest}
               </button>
             </span>
           </div>
 
-          <div className="relative min-w-0 flex-1 max-w-md">
+          <div className="order-last relative w-full min-w-0 md:order-2 md:w-auto md:flex-1 md:max-w-md">
             <label htmlFor="wiki-search" className="sr-only">
               Search wiki
             </label>
@@ -492,14 +495,14 @@ function WikiShell() {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:order-3">
             <ThemeToggle />
             <button
               type="button"
               onClick={() =>
                 handleSelectCategory(activeCategory === 'calculator' ? 'woods' : 'calculator')
               }
-              className="min-h-[40px] rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-ink whitespace-nowrap transition-colors duration-150 hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-4"
+              className="min-h-[38px] rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-ink whitespace-nowrap transition-colors duration-150 hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-h-[40px] sm:px-4 sm:py-2"
             >
               {activeCategory === 'calculator' ? 'All Woods' : 'Calculator'}
             </button>
@@ -515,6 +518,7 @@ function WikiShell() {
           onCloseMobile={() => setMobileMenuOpen(false)}
           pageOccupancy={pageOccupancy}
           isTelemetryUnlocked={isTelemetryUnlocked}
+          onOpenStats={() => setStatsOpen(true)}
         />
 
         <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-12 lg:py-10">
@@ -593,7 +597,13 @@ function WikiShell() {
             )}
 
             <footer className="mt-14 border-t border-line-soft pt-6 text-xs text-ink-subtle">
-              <p>{MOD_INFO.name} Wiki</p>
+              <button
+                type="button"
+                onClick={() => setStatsOpen(true)}
+                className="py-1 text-left text-ink-subtle transition-colors hover:text-ink-muted focus:outline-none"
+              >
+                {MOD_INFO.name} Wiki · v{MOD_INFO.version}
+              </button>
             </footer>
           </div>
         </main>
