@@ -70,6 +70,7 @@ export interface RemoteCursorData {
 }
 
 export interface TransportStatus {
+  wsConnected: boolean;
   firestoreConnected: boolean;
   broadcastConnected: boolean;
 }
@@ -111,7 +112,10 @@ const HANDLED_REFRESH_NONCES_KEY = 'wiki_handled_refresh_nonces_v1';
 const HEARTBEAT_INTERVAL_MS = 7000;
 const STALE_CURSOR_MS = 22000;
 const LEAVE_FADEOUT_MS = 340;
-const FIRESTORE_THROTTLE_MS = 180;
+const WS_THROTTLE_MS = 45;
+const FIRESTORE_THROTTLE_MS = 450;
+const WS_PING_INTERVAL_MS = 25000;
+const PROBE_TIMEOUT_MS = 2500;
 
 export function isValidHexColor(val: unknown): val is string {
   return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
@@ -238,6 +242,7 @@ let telemetryWatcherCount = 0;
 let followedSessionId: string | null = null;
 
 const transportStatus: TransportStatus = {
+  wsConnected: false,
   firestoreConnected: false,
   broadcastConnected: false,
 };
@@ -250,6 +255,14 @@ let unsubscribeGlobalRoomsSnap: (() => void) | null = null;
 let staleSweepTimer: ReturnType<typeof setInterval> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let isEngineStarted = false;
+
+let wsSocket: WebSocket | null = null;
+let wsPingTimer: ReturnType<typeof setInterval> | null = null;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let wsReconnectAttempt = 0;
+let wsConfirmedOrigin: string | null = null;
+let wsFallbackEnabled = false;
+let wsSessionToken = 0;
 
 const handledRefreshNonces = new Set<string>();
 let activeRefreshSignal: GlobalRefreshSignal | null = null;
@@ -273,6 +286,8 @@ let lastLocalCursor: {
   ts: number;
 } | null = null;
 
+let lastWsSentAt = 0;
+let wsThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 let lastFirestoreSentAt = 0;
 let firestoreThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -400,7 +415,7 @@ function removeRemoteCursor(sessionId: string, expectedSlug?: string) {
   scheduleCursorFadeOut(sessionId);
 }
 
-function ingestRemoteCursor(c: RemoteCursorData, source: 'firestore' | 'broadcast') {
+function ingestRemoteCursor(c: RemoteCursorData, source: 'firestore' | 'broadcast' | 'ws') {
   if (!c || !c.sessionId || c.sessionId === LOCAL_SESSION_ID) return;
   if (!c.active) {
     removeRemoteCursor(c.sessionId, c.slug);
@@ -409,7 +424,7 @@ function ingestRemoteCursor(c: RemoteCursorData, source: 'firestore' | 'broadcas
   if (c.slug !== activeSlug) return;
 
   const existing = remoteCursors.get(c.sessionId);
-  if (existing && existing.ts > c.ts && source === 'firestore' && !existing.leaving) return;
+  if (existing && existing.ts > c.ts && source !== 'broadcast' && !existing.leaving) return;
 
   clearLeaveTimer(c.sessionId);
 
@@ -613,11 +628,23 @@ function subscribeFirestoreWikiControl() {
   } catch {}
 }
 
-function subscribeFirestoreRoom(slug: string) {
+function unsubscribeFirestoreRoom() {
   if (unsubscribeRoomSnap) {
     unsubscribeRoomSnap();
     unsubscribeRoomSnap = null;
   }
+}
+
+function unsubscribeFirestoreGlobalRooms() {
+  if (unsubscribeGlobalRoomsSnap) {
+    unsubscribeGlobalRoomsSnap();
+    unsubscribeGlobalRoomsSnap = null;
+  }
+}
+
+function subscribeFirestoreRoom(slug: string) {
+  unsubscribeFirestoreRoom();
+  if (!wsFallbackEnabled || transportStatus.wsConnected) return;
   if (!hasConfig || !db) return;
   try {
     const roomDocId = `cursors_room_${sanitizeSlug(slug)}`;
@@ -707,7 +734,38 @@ function buildLocalPayload(
   };
 }
 
+function normalizePeerRecord(c: RemoteCursorData, fallbackSlug = activeSlug): RemoteCursorData {
+  const sanitizedAnchor = sanitizePointerAnchor({ ap: c.ap, ax: c.ax, ay: c.ay });
+  const sanitizedSelAnchor = sanitizeSelectionAnchor(c.selAnchor);
+  return {
+    ...c,
+    sessionId: c.sessionId,
+    visitorId: c.visitorId || 'wiz_peer',
+    color: c.color || getVisitorColor(c.visitorId || c.sessionId),
+    os: c.os || 'Unknown',
+    browser: c.browser || 'Unknown',
+    deviceType: c.deviceType || 'Desktop',
+    slug: c.slug || fallbackSlug,
+    ts: Number(c.ts) || Date.now(),
+    active: true,
+    leaving: false,
+    ...(sanitizedAnchor ? sanitizedAnchor : {}),
+    ...(sanitizedSelAnchor ? { selAnchor: sanitizedSelAnchor } : {}),
+  };
+}
+
+function sendWsMessage(payload: unknown): boolean {
+  if (!wsSocket || wsSocket.readyState !== WebSocket.OPEN) return false;
+  try {
+    wsSocket.send(JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function sendFirestoreCursorPayload(payload: RemoteCursorData, targetSlug = payload.slug) {
+  if (transportStatus.wsConnected || !wsFallbackEnabled) return;
   if (!hasConfig || !db) return;
   try {
     const roomDocId = `cursors_room_${sanitizeSlug(targetSlug)}`;
@@ -725,8 +783,24 @@ function sendFirestoreCursorPayload(payload: RemoteCursorData, targetSlug = payl
   } catch {}
 }
 
+function sendActiveCursorPayload(payload: RemoteCursorData, targetSlug = payload.slug) {
+  if (transportStatus.wsConnected && sendWsMessage({ type: 'cursor:update', cursor: payload })) {
+    return;
+  }
+  if (wsFallbackEnabled) {
+    sendFirestoreCursorPayload(payload, targetSlug);
+  }
+}
+
 function flushLeaveBeacon(targetSlug: string) {
-  if (!hasConfig || !targetSlug) return;
+  if (!targetSlug) return;
+  if (
+    transportStatus.wsConnected &&
+    sendWsMessage({ type: 'cursor:leave', sessionId: LOCAL_SESSION_ID, slug: targetSlug })
+  ) {
+    return;
+  }
+  if (!wsFallbackEnabled || !hasConfig) return;
   try {
     const roomDocId = `cursors_room_${sanitizeSlug(targetSlug)}`;
     const projectId = firebaseConfigDetails.projectId;
@@ -788,17 +862,298 @@ function initBroadcastChannel() {
   } catch {}
 }
 
+function normalizeOriginCandidate(raw: string | undefined | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function getCandidateWorkerOrigins(): string[] {
+  const candidates: string[] = [];
+  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+    candidates.push(window.location.origin);
+  }
+  const configured = normalizeOriginCandidate(
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_CLOUDFLARE_WORKER_HOST
+  );
+  if (configured && !candidates.includes(configured)) {
+    candidates.push(configured);
+  }
+  return candidates;
+}
+
+async function probeWorkerOrigin(origin: string): Promise<boolean> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch(`${origin}/api/cursors/probe`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (!res.ok) return false;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return false;
+    const data = (await res.json()) as { ok?: boolean; ws?: boolean; provider?: string };
+    return (
+      data?.ok === true &&
+      data?.ws === true &&
+      data?.provider === 'cloudflare-durable-objects'
+    );
+  } catch {
+    return false;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function enableFirestoreFallback() {
+  if (!isEngineStarted || transportStatus.wsConnected) return;
+  if (!wsFallbackEnabled) {
+    wsFallbackEnabled = true;
+  }
+  subscribeFirestoreRoom(activeSlug);
+  if (telemetryWatcherCount > 0) {
+    startTelemetryPresenceStream();
+  }
+}
+
+function stopWsPing() {
+  if (wsPingTimer) {
+    clearInterval(wsPingTimer);
+    wsPingTimer = null;
+  }
+}
+
+function closeWebSocketCleanly() {
+  stopWsPing();
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  if (wsSocket) {
+    try {
+      wsSocket.onopen = null;
+      wsSocket.onmessage = null;
+      wsSocket.onclose = null;
+      wsSocket.onerror = null;
+      wsSocket.close();
+    } catch {}
+    wsSocket = null;
+  }
+  if (transportStatus.wsConnected) {
+    transportStatus.wsConnected = false;
+    notifyTransportListeners();
+  }
+}
+
+function handleIncomingWsMessage(raw: string) {
+  let msg: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    msg = parsed as Record<string, unknown>;
+  } catch {
+    return;
+  }
+
+  const type = typeof msg.type === 'string' ? msg.type : '';
+  if (type === 'pong') return;
+
+  if (type === 'cursor:init' && Array.isArray(msg.cursors)) {
+    if (typeof msg.slug === 'string' && msg.slug !== activeSlug) return;
+    for (const c of msg.cursors) {
+      if (c && typeof c === 'object') {
+        ingestRemoteCursor(c as RemoteCursorData, 'ws');
+      }
+    }
+    notifyFrameListeners();
+    notifyRosterListeners(true);
+    return;
+  }
+
+  if (type === 'cursor:update' && msg.cursor) {
+    ingestRemoteCursor(msg.cursor as RemoteCursorData, 'ws');
+    return;
+  }
+
+  if (type === 'cursor:leave' && typeof msg.sessionId === 'string') {
+    removeRemoteCursor(msg.sessionId, typeof msg.slug === 'string' ? msg.slug : undefined);
+    return;
+  }
+
+  if (type === 'cursor:presence_snapshot' && Array.isArray(msg.peers)) {
+    if (telemetryWatcherCount <= 0) return;
+    globalPeers.clear();
+    for (const item of msg.peers) {
+      if (!item || typeof item !== 'object') continue;
+      const peer = item as RemoteCursorData;
+      if (!peer.sessionId || peer.sessionId === LOCAL_SESSION_ID || !peer.active) continue;
+      globalPeers.set(peer.sessionId, normalizePeerRecord(peer));
+    }
+    notifyGlobalPresenceListeners(true);
+    return;
+  }
+
+  if (type === 'cursor:presence_update' && msg.cursor && typeof msg.cursor === 'object') {
+    if (telemetryWatcherCount <= 0) return;
+    const peer = msg.cursor as RemoteCursorData;
+    if (!peer.sessionId || peer.sessionId === LOCAL_SESSION_ID) return;
+    if (!peer.active) {
+      globalPeers.delete(peer.sessionId);
+    } else {
+      globalPeers.set(peer.sessionId, normalizePeerRecord(peer));
+    }
+    notifyGlobalPresenceListeners();
+    return;
+  }
+
+  if (type === 'cursor:presence_leave' && typeof msg.sessionId === 'string') {
+    if (globalPeers.delete(msg.sessionId)) {
+      notifyGlobalPresenceListeners();
+    }
+    return;
+  }
+
+  if (type === 'cursors:config' && msg.config) {
+    applyConfigLocally(msg.config as Partial<CursorsGlobalConfig>, true);
+    return;
+  }
+
+  if (type === 'wiki:force_refresh' && msg.signal) {
+    handleIncomingGlobalRefresh(msg.signal as GlobalRefreshSignal);
+  }
+}
+
+function openWebSocketConnection(origin: string, token: number) {
+  if (!isEngineStarted || token !== wsSessionToken || typeof WebSocket === 'undefined') return;
+  const wsUrl = `${origin.replace(/^http/i, 'ws')}/ws/cursors`;
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(wsUrl);
+  } catch {
+    enableFirestoreFallback();
+    return;
+  }
+  wsSocket = socket;
+
+  socket.onopen = () => {
+    if (!isEngineStarted || token !== wsSessionToken || wsSocket !== socket) {
+      try {
+        socket.close();
+      } catch {}
+      return;
+    }
+    wsReconnectAttempt = 0;
+    wsFallbackEnabled = false;
+    transportStatus.wsConnected = true;
+    unsubscribeFirestoreRoom();
+    unsubscribeFirestoreGlobalRooms();
+    notifyTransportListeners();
+
+    sendWsMessage({
+      type: 'cursor:subscribe',
+      sessionId: LOCAL_SESSION_ID,
+      slug: activeSlug,
+      subscribeAll: telemetryWatcherCount > 0,
+    });
+
+    if (lastLocalCursor && currentConfig.enabled && !stealthInspection) {
+      sendWsMessage({
+        type: 'cursor:update',
+        cursor: buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true),
+      });
+    }
+
+    stopWsPing();
+    wsPingTimer = setInterval(() => {
+      sendWsMessage({ type: 'ping' });
+    }, WS_PING_INTERVAL_MS);
+  };
+
+  socket.onmessage = (ev: MessageEvent) => {
+    if (typeof ev.data === 'string') {
+      handleIncomingWsMessage(ev.data);
+    }
+  };
+
+  const handleCloseOrError = () => {
+    if (wsSocket !== socket) return;
+    stopWsPing();
+    wsSocket = null;
+    if (transportStatus.wsConnected) {
+      transportStatus.wsConnected = false;
+      notifyTransportListeners();
+    }
+    if (!isEngineStarted || token !== wsSessionToken) return;
+
+    enableFirestoreFallback();
+
+    if (wsConfirmedOrigin && !wsReconnectTimer) {
+      const delay = Math.min(15000, Math.round(1500 * Math.pow(1.6, wsReconnectAttempt)));
+      wsReconnectAttempt += 1;
+      wsReconnectTimer = setTimeout(() => {
+        wsReconnectTimer = null;
+        if (wsConfirmedOrigin) {
+          openWebSocketConnection(wsConfirmedOrigin, token);
+        }
+      }, delay);
+    }
+  };
+
+  socket.onclose = handleCloseOrError;
+  socket.onerror = () => {
+    try {
+      socket.close();
+    } catch {}
+  };
+}
+
+async function startWebSocketTransport(token: number) {
+  const candidates = getCandidateWorkerOrigins();
+  for (const origin of candidates) {
+    if (!isEngineStarted || token !== wsSessionToken) return;
+    const ok = await probeWorkerOrigin(origin);
+    if (!isEngineStarted || token !== wsSessionToken) return;
+    if (ok) {
+      wsConfirmedOrigin = origin;
+      openWebSocketConnection(origin, token);
+      return;
+    }
+  }
+  enableFirestoreFallback();
+}
+
 export function initCursorSync(initialSlug: string): () => void {
   activeSlug = initialSlug || 'overview';
   if (isEngineStarted) {
-    subscribeFirestoreRoom(activeSlug);
+    if (transportStatus.wsConnected) {
+      sendWsMessage({
+        type: 'cursor:subscribe',
+        sessionId: LOCAL_SESSION_ID,
+        slug: activeSlug,
+        subscribeAll: telemetryWatcherCount > 0,
+      });
+    } else if (wsFallbackEnabled) {
+      subscribeFirestoreRoom(activeSlug);
+    }
     return () => {};
   }
+
   isEngineStarted = true;
+  wsSessionToken += 1;
+  const token = wsSessionToken;
+  wsFallbackEnabled = false;
+  wsConfirmedOrigin = null;
+  wsReconnectAttempt = 0;
+
   initBroadcastChannel();
   subscribeFirestoreConfig();
   subscribeFirestoreWikiControl();
-  subscribeFirestoreRoom(activeSlug);
+  void startWebSocketTransport(token);
 
   staleSweepTimer = setInterval(() => {
     const now = Date.now();
@@ -828,7 +1183,7 @@ export function initCursorSync(initialSlug: string): () => void {
         });
       } catch {}
     }
-    sendFirestoreCursorPayload(payload);
+    sendActiveCursorPayload(payload);
   }, HEARTBEAT_INTERVAL_MS);
 
   const handleUnload = () => {
@@ -850,7 +1205,7 @@ export function initCursorSync(initialSlug: string): () => void {
       flushLeaveBeacon(activeSlug);
     } else if (lastLocalCursor && currentConfig.enabled && !stealthInspection) {
       const payload = buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true);
-      sendFirestoreCursorPayload(payload);
+      sendActiveCursorPayload(payload);
     }
   };
 
@@ -870,6 +1225,14 @@ export function initCursorSync(initialSlug: string): () => void {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
+    if (wsThrottleTimer) {
+      clearTimeout(wsThrottleTimer);
+      wsThrottleTimer = null;
+    }
+    if (firestoreThrottleTimer) {
+      clearTimeout(firestoreThrottleTimer);
+      firestoreThrottleTimer = null;
+    }
     if (unsubscribeConfigSnap) {
       unsubscribeConfigSnap();
       unsubscribeConfigSnap = null;
@@ -880,10 +1243,12 @@ export function initCursorSync(initialSlug: string): () => void {
     }
     wikiControlInitialized = false;
     wikiControlBaselineNonce = null;
-    if (unsubscribeRoomSnap) {
-      unsubscribeRoomSnap();
-      unsubscribeRoomSnap = null;
-    }
+    unsubscribeFirestoreRoom();
+    unsubscribeFirestoreGlobalRooms();
+    closeWebSocketCleanly();
+    wsSessionToken += 1;
+    wsFallbackEnabled = false;
+    wsConfirmedOrigin = null;
     if (broadcastChannel) {
       broadcastChannel.close();
       broadcastChannel = null;
@@ -913,11 +1278,21 @@ export function setActiveCursorSlug(nextSlug: string) {
   remoteCursors.clear();
   notifyFrameListeners();
   notifyRosterListeners(true);
-  subscribeFirestoreRoom(activeSlug);
+
+  if (transportStatus.wsConnected) {
+    sendWsMessage({
+      type: 'cursor:subscribe',
+      sessionId: LOCAL_SESSION_ID,
+      slug: activeSlug,
+      subscribeAll: telemetryWatcherCount > 0,
+    });
+  } else if (wsFallbackEnabled) {
+    subscribeFirestoreRoom(activeSlug);
+  }
 
   if (lastLocalCursor && currentConfig.enabled && !stealthInspection) {
     const payload = buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true);
-    sendFirestoreCursorPayload(payload, activeSlug);
+    sendActiveCursorPayload(payload, activeSlug);
   }
 }
 
@@ -969,6 +1344,33 @@ export function publishLocalCursor(input: {
     } catch {}
   }
 
+  if (transportStatus.wsConnected) {
+    const wsElapsed = now - lastWsSentAt;
+    if (input.immediate || wsElapsed >= WS_THROTTLE_MS) {
+      if (wsThrottleTimer) {
+        clearTimeout(wsThrottleTimer);
+        wsThrottleTimer = null;
+      }
+      lastWsSentAt = now;
+      sendWsMessage({ type: 'cursor:update', cursor: payload });
+    } else if (!wsThrottleTimer) {
+      wsThrottleTimer = setTimeout(() => {
+        wsThrottleTimer = null;
+        if (!lastLocalCursor || !currentConfig.enabled || stealthInspection || !transportStatus.wsConnected) {
+          return;
+        }
+        lastWsSentAt = Date.now();
+        sendWsMessage({
+          type: 'cursor:update',
+          cursor: buildLocalPayload({ ...lastLocalCursor, ts: lastWsSentAt }, true),
+        });
+      }, WS_THROTTLE_MS - wsElapsed);
+    }
+    return;
+  }
+
+  if (!wsFallbackEnabled) return;
+
   const elapsed = now - lastFirestoreSentAt;
   if (input.immediate || elapsed >= FIRESTORE_THROTTLE_MS) {
     if (firestoreThrottleTimer) {
@@ -981,6 +1383,7 @@ export function publishLocalCursor(input: {
     firestoreThrottleTimer = setTimeout(() => {
       firestoreThrottleTimer = null;
       if (!lastLocalCursor || !currentConfig.enabled || stealthInspection) return;
+      if (transportStatus.wsConnected || !wsFallbackEnabled) return;
       lastFirestoreSentAt = Date.now();
       sendFirestoreCursorPayload(buildLocalPayload({ ...lastLocalCursor, ts: lastFirestoreSentAt }, true));
     }, FIRESTORE_THROTTLE_MS - elapsed);
@@ -998,6 +1401,9 @@ export function broadcastCursorConfigUpdate(
     updatedAt: Date.now(),
   };
   applyConfigLocally(next, true);
+  if (transportStatus.wsConnected) {
+    sendWsMessage({ type: 'cursors:config', config: next });
+  }
   if (hasConfig && db) {
     try {
       void setDoc(doc(db, 'stats', 'cursors_config'), next, { merge: true }).catch(() => {});
@@ -1036,6 +1442,10 @@ export async function broadcastGlobalWikiRefresh(options?: {
         origin: LOCAL_SESSION_ID,
       });
     } catch {}
+  }
+
+  if (transportStatus.wsConnected) {
+    sendWsMessage({ type: 'wiki:force_refresh', signal });
   }
 
   let firestoreSent = false;
@@ -1176,7 +1586,7 @@ export function setStealthInspection(stealth: boolean) {
       } catch {}
     }
   } else if (lastLocalCursor && currentConfig.enabled) {
-    sendFirestoreCursorPayload(buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true));
+    sendActiveCursorPayload(buildLocalPayload({ ...lastLocalCursor, ts: Date.now() }, true));
   }
   stealthListeners.forEach((cb) => cb(stealthInspection));
 }
@@ -1228,12 +1638,17 @@ export function useCursorTransportStatus(): TransportStatus {
 }
 
 function startTelemetryPresenceStream() {
+  if (transportStatus.wsConnected) {
+    sendWsMessage({ type: 'cursor:subscribe_all', enabled: true });
+    return;
+  }
+  if (!wsFallbackEnabled) return;
   if (hasConfig && db && !unsubscribeGlobalRoomsSnap) {
     try {
       unsubscribeGlobalRoomsSnap = onSnapshot(
         collection(db, 'stats'),
         (querySnap) => {
-          if (telemetryWatcherCount <= 0) return;
+          if (telemetryWatcherCount <= 0 || transportStatus.wsConnected) return;
           const now = Date.now();
           const nextMap = new Map<string, RemoteCursorData>();
           querySnap.forEach((docSnap) => {
@@ -1266,10 +1681,10 @@ function startTelemetryPresenceStream() {
 }
 
 function stopTelemetryPresenceStream() {
-  if (unsubscribeGlobalRoomsSnap) {
-    unsubscribeGlobalRoomsSnap();
-    unsubscribeGlobalRoomsSnap = null;
+  if (transportStatus.wsConnected) {
+    sendWsMessage({ type: 'cursor:subscribe_all', enabled: false });
   }
+  unsubscribeFirestoreGlobalRooms();
   globalPeers.clear();
 }
 

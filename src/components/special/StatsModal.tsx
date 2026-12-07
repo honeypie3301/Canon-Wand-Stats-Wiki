@@ -736,11 +736,13 @@ export default function StatsModal({
                 <span>
                   Transport:{' '}
                   <strong className="text-ink">
-                    {transport.firestoreConnected
-                      ? 'Firestore Live'
-                      : transport.broadcastConnected
-                        ? 'Local Tab Sync'
-                        : 'Connecting'}
+                    {transport.wsConnected
+                      ? 'Cloudflare Live WS'
+                      : transport.firestoreConnected
+                        ? 'Firestore Live'
+                        : transport.broadcastConnected
+                          ? 'Local Tab Sync'
+                          : 'Connecting'}
                   </strong>
                 </span>
                 <span className="font-mono-tabular">
@@ -960,11 +962,15 @@ export default function StatsModal({
                 <span>
                   Control Channel:{' '}
                   <strong className="text-ink">
-                    {transport.firestoreConnected
-                      ? 'Firestore Live'
-                      : transport.broadcastConnected
-                        ? 'Local Tab Sync'
-                        : 'Connecting'}
+                    {transport.wsConnected && transport.firestoreConnected
+                      ? 'Cloudflare WS + Firestore'
+                      : transport.wsConnected
+                        ? 'Cloudflare WS'
+                        : transport.firestoreConnected
+                          ? 'Firestore Live'
+                          : transport.broadcastConnected
+                            ? 'Local Tab Sync'
+                            : 'Connecting'}
                   </strong>
                 </span>
                 <span className="font-mono-tabular text-ink-subtle">
