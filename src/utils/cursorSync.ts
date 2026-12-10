@@ -452,7 +452,7 @@ function ingestRemoteCursor(c: RemoteCursorData, source: 'firestore' | 'broadcas
     selRects: Array.isArray(c.selRects) ? c.selRects.slice(0, 32) : undefined,
     selText: typeof c.selText === 'string' ? c.selText.slice(0, 120) : undefined,
     ...(sanitizedSelAnchor ? { selAnchor: sanitizedSelAnchor } : {}),
-    ts: Number(c.ts) || Date.now(),
+    ts: source === 'ws' ? Date.now() : Number(c.ts) || Date.now(),
     active: true,
     leaving: false,
   };
@@ -862,6 +862,8 @@ function initBroadcastChannel() {
   } catch {}
 }
 
+const DEFAULT_CLOUDFLARE_WORKER_ORIGIN = 'https://canon-wand-stats-wiki.honeypie.workers.dev';
+
 function normalizeOriginCandidate(raw: string | undefined | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -881,6 +883,9 @@ function getCandidateWorkerOrigins(): string[] {
   );
   if (configured && !candidates.includes(configured)) {
     candidates.push(configured);
+  }
+  if (!candidates.includes(DEFAULT_CLOUDFLARE_WORKER_ORIGIN)) {
+    candidates.push(DEFAULT_CLOUDFLARE_WORKER_ORIGIN);
   }
   return candidates;
 }
@@ -987,12 +992,13 @@ function handleIncomingWsMessage(raw: string) {
 
   if (type === 'cursor:presence_snapshot' && Array.isArray(msg.peers)) {
     if (telemetryWatcherCount <= 0) return;
+    const now = Date.now();
     globalPeers.clear();
     for (const item of msg.peers) {
       if (!item || typeof item !== 'object') continue;
       const peer = item as RemoteCursorData;
       if (!peer.sessionId || peer.sessionId === LOCAL_SESSION_ID || !peer.active) continue;
-      globalPeers.set(peer.sessionId, normalizePeerRecord(peer));
+      globalPeers.set(peer.sessionId, normalizePeerRecord({ ...peer, ts: now }));
     }
     notifyGlobalPresenceListeners(true);
     return;
@@ -1005,7 +1011,7 @@ function handleIncomingWsMessage(raw: string) {
     if (!peer.active) {
       globalPeers.delete(peer.sessionId);
     } else {
-      globalPeers.set(peer.sessionId, normalizePeerRecord(peer));
+      globalPeers.set(peer.sessionId, normalizePeerRecord({ ...peer, ts: Date.now() }));
     }
     notifyGlobalPresenceListeners();
     return;

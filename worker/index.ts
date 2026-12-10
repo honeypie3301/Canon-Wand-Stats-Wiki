@@ -140,7 +140,7 @@ export class CursorRoom extends DurableObject {
       const att = readAttachment(sock);
       if (!att.sessionId || att.sessionId === excludeSessionId) continue;
       if (!att.cursor || !att.cursor.active) continue;
-      if (now - Number(att.cursor.ts || att.updatedAt || 0) > STALE_PEER_MS) continue;
+      if (now - Number(att.updatedAt || att.cursor.ts || 0) > STALE_PEER_MS) continue;
       if (targetSlug && att.slug !== targetSlug) continue;
       list.push(att.cursor);
     }
@@ -285,11 +285,12 @@ export class CursorRoom extends DurableObject {
 
       const cleanSlug = sanitizeSlug(cursor.slug || att.slug);
       const prevSlug = att.slug;
+      const serverNow = Date.now();
       const normalizedCursor: RemoteCursorPayload = {
         ...cursor,
         sessionId: cursor.sessionId.slice(0, 64),
         slug: cleanSlug,
-        ts: Number(cursor.ts) || Date.now(),
+        ts: serverNow,
         active: Boolean(cursor.active),
       };
 
